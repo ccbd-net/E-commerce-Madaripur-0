@@ -1,0 +1,6 @@
+{
+  "name": "E-commerce Madaripur",
+  "description": "মাদারীপুরের অনলাইন মার্কেটপ্লেস — Bilingual multi-vendor e-commerce PWA serving all 5 Upazilas of Madaripur with Google Maps delivery pinning, bKash/Nagad/Rocket/COD checkout, Seller & Admin portals, and smart shopping assistant.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

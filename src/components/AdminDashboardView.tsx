@@ -1,0 +1,696 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  HardDrive,
+  Mail,
+  MapPin,
+  Navigation,
+  Plus,
+  ShieldCheck,
+  Store,
+  Users,
+} from 'lucide-react';
+import { SUPER_ADMIN_EMAIL, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
+import { getWorkspaceAccessToken, requestWorkspaceToken } from '../lib/firebase';
+import {
+  formatBDT,
+  formatTimestamp,
+  getGoogleMapsDirectionsUrl,
+  STATUS_LABELS,
+  t,
+} from '../lib/i18n';
+import {
+  AuditLog,
+  EntityStatus,
+  Language,
+  Order,
+  OrderStatus,
+  Product,
+  Shop,
+  UpazilaId,
+  UserProfile,
+} from '../lib/types';
+import {
+  buildOrdersCsv,
+  fetchRecentOrderEmails,
+  GmailMessageSummary,
+  uploadSalesCsvToDrive,
+  WorkspaceError,
+} from '../lib/workspace';
+import { DeliveryMapModal } from './MapsComponents';
+
+type AdminTab = 'overview' | 'approvals' | 'users' | 'orders' | 'workspace' | 'audit';
+
+interface Props {
+  lang: Language;
+  user: UserProfile | null;
+  users: UserProfile[];
+  shops: Shop[];
+  products: Product[];
+  orders: Order[];
+  auditLogs: AuditLog[];
+  onCreateShop: (data: {
+    name: string;
+    nameBn: string;
+    upazila: UpazilaId;
+    address: string;
+    phone: string;
+    description: string;
+    status?: EntityStatus;
+  }) => Promise<Shop>;
+  onUpdateShopStatus: (shop: Shop, status: EntityStatus) => Promise<void>;
+  onToggleUserRole: (target: UserProfile, nextRole: 'customer' | 'seller') => Promise<void>;
+  onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
+  onOpenMemo: (order: Order) => void;
+  onJumpToAddProduct: (shopId: string) => void;
+}
+
+export const AdminDashboardView: React.FC<Props> = ({
+  lang,
+  user,
+  users,
+  shops,
+  products,
+  orders,
+  auditLogs,
+  onCreateShop,
+  onUpdateShopStatus,
+  onToggleUserRole,
+  onUpdateOrderStatus,
+  onOpenMemo,
+  onJumpToAddProduct,
+}) => {
+  const [tab, setTab] = useState<AdminTab>('overview');
+
+  // Direct Add New Shop form
+  const [shopName, setShopName] = useState('');
+  const [shopNameBn, setShopNameBn] = useState('');
+  const [shopUpazila, setShopUpazila] = useState<UpazilaId>('sadar');
+  const [shopPhone, setShopPhone] = useState('');
+  const [shopAddress, setShopAddress] = useState('');
+  const [creatingShop, setCreatingShop] = useState(false);
+  const [createdShop, setCreatedShop] = useState<Shop | null>(null);
+
+  // Order Map modal
+  const [mapOrder, setMapOrder] = useState<Order | null>(null);
+
+  // Google Workspace state
+  const [emails, setEmails] = useState<GmailMessageSummary[]>([]);
+  const [wsLoading, setWsLoading] = useState(false);
+  const [wsNotice, setWsNotice] = useState('');
+  const [wsError, setWsError] = useState<WorkspaceError | null>(null);
+  const [uploadedFile, setUploadedFile] = useState<{ name: string; webViewLink?: string } | null>(null);
+
+  if (user?.role !== 'admin') {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12 text-center">
+        <div className="bg-white rounded-xl p-8 shadow-sm space-y-2">
+          <ShieldCheck className="h-10 w-10 text-rose-500 mx-auto" />
+          <h2 className="text-lg font-bold text-[#0F172A]">Super Admin Access Only</h2>
+          <p className="text-xs text-slate-600">
+            {t(
+              lang,
+              `শুধুমাত্র Super Admin (${SUPER_ADMIN_EMAIL}) এই ড্যাশবোর্ডে প্রবেশ করতে পারবেন।`,
+              `Only the Super Admin account (${SUPER_ADMIN_EMAIL}) can access this dashboard.`
+            )}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const totalRevenue = orders
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((s, o) => s + o.total, 0);
+  const pendingShopsCount = shops.filter((s) => s.status === 'pending').length;
+
+  const handleAddShop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shopName.trim()) return;
+    setCreatingShop(true);
+    setCreatedShop(null);
+    try {
+      const shop = await onCreateShop({
+        name: shopName.trim(),
+        nameBn: shopNameBn.trim() || shopName.trim(),
+        upazila: shopUpazila,
+        phone: shopPhone.trim(),
+        address: shopAddress.trim(),
+        description: '',
+        status: 'approved',
+      });
+      setCreatedShop(shop);
+      setShopName('');
+      setShopNameBn('');
+      setShopPhone('');
+      setShopAddress('');
+    } finally {
+      setCreatingShop(false);
+    }
+  };
+
+  const ensureToken = async (): Promise<string> => {
+    let token = getWorkspaceAccessToken();
+    if (!token) {
+      token = await requestWorkspaceToken();
+    }
+    if (!token) {
+      throw {
+        status: 401,
+        messageBn: 'Google Workspace অনুমোদন পাওয়া যায়নি। আবার চেষ্টা করুন।',
+        messageEn: 'Could not acquire Google OAuth access token. Please retry.',
+      } as WorkspaceError;
+    }
+    return token;
+  };
+
+  const handleReadGmail = async () => {
+    setWsLoading(true);
+    setWsError(null);
+    setWsNotice('');
+    try {
+      const token = await ensureToken();
+      const msgs = await fetchRecentOrderEmails(token);
+      setEmails(msgs);
+      setWsNotice(t(lang, `${msgs.length}টি সাম্প্রতিক ইমেইল পাওয়া গেছে।`, `Loaded ${msgs.length} recent email(s).`));
+    } catch (err) {
+      setWsError(err as WorkspaceError);
+    } finally {
+      setWsLoading(false);
+    }
+  };
+
+  const handleUploadDrive = async () => {
+    setWsLoading(true);
+    setWsError(null);
+    setWsNotice('');
+    try {
+      const token = await ensureToken();
+      const csv = buildOrdersCsv(orders);
+      const filename = `madaripur-sales-${new Date().toISOString().slice(0, 10)}.csv`;
+      const result = await uploadSalesCsvToDrive(token, csv, filename);
+      setUploadedFile({ name: result.name, webViewLink: result.webViewLink });
+      setWsNotice(t(lang, 'সেলস রিপোর্ট CSV সফলভাবে Google Drive-এ আপলোড হয়েছে!', 'Sales CSV report uploaded to Google Drive!'));
+    } catch (err) {
+      setWsError(err as WorkspaceError);
+    } finally {
+      setWsLoading(false);
+    }
+  };
+
+  const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'approvals', label: `${t(lang, 'দোকান অনুমোদন', 'Approvals')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
+    { id: 'users', label: `${t(lang, 'ইউজার', 'Users')} (${users.length})`, icon: <Users className="h-3.5 w-3.5" /> },
+    { id: 'orders', label: `${t(lang, 'অর্ডার ও মেমো', 'Orders')} (${orders.length})`, icon: <FileText className="h-3.5 w-3.5" /> },
+    { id: 'workspace', label: 'Gmail & Drive', icon: <Mail className="h-3.5 w-3.5" /> },
+    { id: 'audit', label: t(lang, 'অডিট লগ', 'Audit Logs'), icon: <ClipboardList className="h-3.5 w-3.5" /> },
+  ];
+
+  return (
+    <div className="max-w-7xl mx-auto px-3 sm:px-4 py-5 space-y-5 pb-24 md:pb-12">
+      {/* Header */}
+      <div className="bg-[#0F172A] text-white rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-bold flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-[#F85606]" />
+            <span>Super Admin Dashboard</span>
+          </h1>
+          <p className="text-xs text-slate-300 mt-0.5">{user.email}</p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            type="button"
+            onClick={() => setTab(tb.id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+              tab === tb.id
+                ? 'bg-[#F85606] text-white shadow-sm'
+                : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            {tb.icon}
+            <span>{tb.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* OVERVIEW */}
+      {tab === 'overview' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <KpiCard label={t(lang, 'মোট বিক্রি', 'Total Revenue')} value={formatBDT(totalRevenue)} accent />
+            <KpiCard label={t(lang, 'মোট অর্ডার', 'Total Orders')} value={String(orders.length)} />
+            <KpiCard label={t(lang, 'মোট দোকান', 'Total Shops')} value={`${shops.length} (${pendingShopsCount} pending)`} />
+            <KpiCard label={t(lang, 'মোট পণ্য', 'Total Products')} value={String(products.length)} />
+          </div>
+
+          {/* Direct Add New Shop / Seller form */}
+          <form onSubmit={handleAddShop} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
+            <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
+              <Plus className="h-4 w-4 text-[#F85606]" />
+              {t(lang, 'সরাসরি নতুন দোকান / সেলার যোগ করুন', 'Add New Shop / Seller Directly')}
+            </h2>
+
+            {createdShop && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    {t(
+                      lang,
+                      `"${createdShop.nameBn || createdShop.name}" দোকান তৈরি হয়েছে!`,
+                      `Shop "${createdShop.name}" created!`
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onJumpToAddProduct(createdShop.id)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-3 py-1.5 text-xs font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ এই দোকানে এখনই পণ্য যোগ করুন</span>
+                </button>
+              </div>
+            )}
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                placeholder={t(lang, 'দোকানের ইংরেজি নাম *', 'Shop Name (EN) *')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopNameBn}
+                onChange={(e) => setShopNameBn(e.target.value)}
+                placeholder={t(lang, 'দোকানের বাংলা নাম', 'Shop Name (BN)')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <select
+                value={shopUpazila}
+                onChange={(e) => setShopUpazila(e.target.value as UpazilaId)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+              >
+                {UPAZILAS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {lang === 'bn' ? u.nameBn : u.nameEn}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="tel"
+                value={shopPhone}
+                onChange={(e) => setShopPhone(e.target.value)}
+                placeholder={t(lang, 'ফোন নম্বর', 'Phone')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopAddress}
+                onChange={(e) => setShopAddress(e.target.value)}
+                placeholder={t(lang, 'ঠিকানা / বাজার', 'Address / Market')}
+                className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={creatingShop}
+              className="rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white px-5 py-2.5 text-sm font-bold"
+            >
+              {creatingShop ? '...' : t(lang, 'দোকান তৈরি ও অনুমোদন করুন', 'Create & Approve Shop')}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* APPROVALS */}
+      {tab === 'approvals' && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {shops.map((shop) => {
+            const count = products.filter((p) => p.shopId === shop.id).length;
+            const upz = UPAZILA_MAP[shop.upazila];
+            const statusStyle =
+              shop.status === 'approved'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : shop.status === 'suspended'
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200';
+
+            return (
+              <div key={shop.id} className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[#0F172A] truncate">
+                      {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {upz ? (lang === 'bn' ? upz.nameBn : upz.nameEn) : shop.upazila} · <strong className="tabular-nums">{count} {t(lang, 'পণ্য', 'products')}</strong>
+                    </p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase shrink-0 ${statusStyle}`}>
+                    {shop.status}
+                  </span>
+                </div>
+
+                <div className="mt-auto flex flex-wrap gap-2">
+                  {shop.status !== 'approved' && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateShopStatus(shop, 'approved')}
+                      className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+                    >
+                      Approve
+                    </button>
+                  )}
+                  {shop.status !== 'suspended' && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateShopStatus(shop, 'suspended')}
+                      className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-xs font-bold"
+                    >
+                      Suspend
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onJumpToAddProduct(shop.id)}
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-3 py-1.5 text-xs font-bold"
+                  >
+                    + পণ্য যোগ
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* USERS (1-click toggle customer <-> seller ONLY, never admin) */}
+      {tab === 'users' && (
+        <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[560px]">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-3 font-bold">Name</th>
+                <th className="p-3 font-bold">Email</th>
+                <th className="p-3 font-bold">Role</th>
+                <th className="p-3 font-bold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => {
+                const isRootAdmin = u.email === SUPER_ADMIN_EMAIL;
+                return (
+                  <tr key={u.uid}>
+                    <td className="p-3 font-semibold text-[#0F172A]">{u.displayName}</td>
+                    <td className="p-3 text-slate-600">{u.email}</td>
+                    <td className="p-3">
+                      <span className="font-bold uppercase text-[11px] text-[#F85606]">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="p-3 text-right">
+                      {isRootAdmin ? (
+                        <span className="text-[11px] text-slate-400 font-semibold">Protected Super Admin</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleUserRole(u, u.role === 'seller' ? 'customer' : 'seller')
+                          }
+                          className="rounded-lg border border-slate-300 hover:border-[#F85606] hover:text-[#F85606] px-3 py-1.5 font-bold transition-colors"
+                        >
+                          {u.role === 'seller' ? 'Set Customer' : 'Make Seller'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* ORDERS & MEMO */}
+      {tab === 'orders' && (
+        <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[760px]">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-3 font-bold">Order #</th>
+                <th className="p-3 font-bold">Customer</th>
+                <th className="p-3 font-bold">Upazila / Payment</th>
+                <th className="p-3 font-bold">Total</th>
+                <th className="p-3 font-bold">Status</th>
+                <th className="p-3 font-bold text-right">Tools</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {orders.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-slate-500">
+                    {t(lang, 'কোনো অর্ডার পাওয়া যায়নি।', 'No orders yet.')}
+                  </td>
+                </tr>
+              ) : (
+                orders.map((o) => {
+                  const hasPin =
+                    typeof o.customerLat === 'number' && typeof o.customerLng === 'number';
+                  return (
+                    <tr key={o.id}>
+                      <td className="p-3 font-mono font-bold text-[#0F172A]">#{o.orderNumber}</td>
+                      <td className="p-3">
+                        <p className="font-semibold text-[#0F172A]">{o.customerName}</p>
+                        <p className="text-[11px] text-slate-500">{o.customerPhone}</p>
+                      </td>
+                      <td className="p-3 text-slate-600">
+                        {UPAZILA_MAP[o.upazila]?.nameEn || o.upazila} ·{' '}
+                        <span className="uppercase font-semibold">{o.paymentMethod}</span>
+                        {o.trxId && <span className="block font-mono text-[10px]">Trx: {o.trxId}</span>}
+                      </td>
+                      <td className="p-3 font-bold text-[#F85606] tabular-nums">{formatBDT(o.total)}</td>
+                      <td className="p-3">
+                        <select
+                          value={o.status}
+                          onChange={(e) => onUpdateOrderStatus(o, e.target.value as OrderStatus)}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold focus:border-[#F85606] focus:outline-none"
+                        >
+                          {(['pending', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map(
+                            (st) => (
+                              <option key={st} value={st}>
+                                {lang === 'bn' ? STATUS_LABELS[st].bn : STATUS_LABELS[st].en}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenMemo(o)}
+                            className="inline-flex items-center gap-1 rounded bg-[#0F172A] text-white px-2.5 py-1.5 font-bold hover:bg-slate-800"
+                          >
+                            <FileText className="h-3 w-3" />
+                            Memo
+                          </button>
+                          {hasPin && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setMapOrder(o)}
+                                className="inline-flex items-center gap-1 rounded bg-slate-100 hover:bg-slate-200 px-2 py-1.5 font-bold text-[#0F172A]"
+                                title="View Map Pin"
+                              >
+                                <MapPin className="h-3 w-3 text-[#F85606]" />
+                              </button>
+                              <a
+                                href={getGoogleMapsDirectionsUrl(o.customerLat!, o.customerLng!)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded bg-[#F85606] hover:bg-[#D04100] text-white px-2 py-1.5 font-bold"
+                                title="Directions"
+                              >
+                                <Navigation className="h-3 w-3" />
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* GOOGLE WORKSPACE (GMAIL & DRIVE) */}
+      {tab === 'workspace' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
+            <h2 className="text-base font-bold text-[#0F172A]">
+              {t(lang, 'Google Workspace (Gmail ও Drive)', 'Google Workspace (Gmail & Drive)')}
+            </h2>
+            <p className="text-xs text-slate-600">
+              {t(
+                lang,
+                'অর্ডার ও পেমেন্ট কনফার্মেশন ইমেইল পড়তে এবং Google Drive-এ CSV সেলস রিপোর্ট ব্যাকআপ রাখতে নিচের বাটনে ক্লিক করুন। (টোকেন শুধুমাত্র ব্রাউজার মেমোরিতে সংরক্ষিত থাকে।)',
+                'Read recent order emails from Gmail and upload CSV sales reports directly to Google Drive. Access tokens remain strictly in memory.'
+              )}
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={wsLoading}
+                onClick={handleReadGmail}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-60"
+              >
+                <Mail className="h-4 w-4 text-[#F85606]" />
+                <span>{t(lang, 'Gmail অর্ডার ইমেইল পড়ুন', 'Read Recent Order Emails')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={wsLoading}
+                onClick={handleUploadDrive}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-4 py-2.5 text-xs font-bold disabled:opacity-60"
+              >
+                <HardDrive className="h-4 w-4" />
+                <span>{t(lang, 'Drive-এ CSV রিপোর্ট আপলোড', 'Upload CSV Sales Report to Drive')}</span>
+              </button>
+            </div>
+
+            {wsNotice && (
+              <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                {wsNotice}
+              </p>
+            )}
+            {uploadedFile && (
+              <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                <span className="font-mono">{uploadedFile.name}</span>
+                {uploadedFile.webViewLink && (
+                  <a
+                    href={uploadedFile.webViewLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-[#F85606] hover:underline"
+                  >
+                    Open in Drive
+                  </a>
+                )}
+              </div>
+            )}
+            {wsError && (
+              <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-xs text-amber-900 space-y-1">
+                <p className="font-bold">{lang === 'bn' ? wsError.messageBn : wsError.messageEn}</p>
+                {wsError.disabledApi && (
+                  <p className="text-[11px]">
+                    {t(
+                      lang,
+                      'নির্দেশনা: Google Cloud Console → আপনার প্রোজেক্ট → APIs & Services → Library → Gmail API এবং Google Drive API খুঁজে "Enable" করুন।',
+                      'Steps: Open Google Cloud Console → APIs & Services → Library → enable Gmail API and Google Drive API.'
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {emails.length > 0 && (
+            <div className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
+              <h3 className="text-sm font-bold text-[#0F172A]">
+                {t(lang, 'সাম্প্রতিক ইমেইলসমূহ', 'Recent Emails')}
+              </h3>
+              <div className="divide-y divide-slate-100">
+                {emails.map((em) => (
+                  <div key={em.id} className="py-2.5 text-xs space-y-0.5">
+                    <p className="font-bold text-[#0F172A]">{em.subject}</p>
+                    <p className="text-slate-500">{em.from} · {em.date}</p>
+                    <p className="text-slate-600">{em.snippet}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* AUDIT LOGS */}
+      {tab === 'audit' && (
+        <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[540px]">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-3 font-bold">Time</th>
+                <th className="p-3 font-bold">Actor</th>
+                <th className="p-3 font-bold">Action</th>
+                <th className="p-3 font-bold">Detail</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="p-8 text-center text-slate-500">
+                    No audit entries yet.
+                  </td>
+                </tr>
+              ) : (
+                auditLogs.map((l) => (
+                  <tr key={l.id}>
+                    <td className="p-3 text-slate-500 whitespace-nowrap">{formatTimestamp(l.createdAt)}</td>
+                    <td className="p-3 font-semibold text-[#0F172A]">{l.actorEmail}</td>
+                    <td className="p-3 font-mono text-[#F85606]">{l.action}</td>
+                    <td className="p-3 text-slate-600">{l.detail || l.targetId}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {mapOrder && typeof mapOrder.customerLat === 'number' && typeof mapOrder.customerLng === 'number' && (
+        <DeliveryMapModal
+          lang={lang}
+          title={`${mapOrder.customerName} (#${mapOrder.orderNumber})`}
+          address={mapOrder.customerAddress}
+          phone={mapOrder.customerPhone}
+          lat={mapOrder.customerLat}
+          lng={mapOrder.customerLng}
+          onClose={() => setMapOrder(null)}
+        />
+      )}
+    </div>
+  );
+};
+
+const KpiCard: React.FC<{ label: string; value: string; accent?: boolean }> = ({
+  label,
+  value,
+  accent = false,
+}) => (
+  <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-100">
+    <p className="text-xs font-semibold text-slate-500">{label}</p>
+    <p
+      className={`text-lg sm:text-2xl font-extrabold mt-1 tabular-nums ${
+        accent ? 'text-[#F85606]' : 'text-[#0F172A]'
+      }`}
+    >
+      {value}
+    </p>
+  </div>
+);
