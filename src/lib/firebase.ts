@@ -17,15 +17,19 @@ const firestoreDatabaseId =
 export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 
+// Clean provider for standard customer/seller/admin sign-in (prevents sensitive OAuth scope warnings/blocks)
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
-// Google Workspace scopes requested via client-side OAuth (memory-only access token)
+
+// Separate provider solely for Admin Google Workspace (Gmail & Drive) actions
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/drive.file',
 ];
+const workspaceProvider = new GoogleAuthProvider();
+workspaceProvider.setCustomParameters({ prompt: 'select_account' });
 for (const scope of WORKSPACE_SCOPES) {
-  googleProvider.addScope(scope);
+  workspaceProvider.addScope(scope);
 }
 
 // Memory-only OAuth access token cache (never stored in localStorage/sessionStorage)
@@ -61,13 +65,18 @@ export async function signInWithGoogle(): Promise<{
     throw new Error('Auth operation superseded');
   }
   const credential = GoogleAuthProvider.credentialFromResult(result);
-  cachedWorkspaceToken = credential?.accessToken ?? null;
-  return { user: result.user, accessToken: cachedWorkspaceToken };
+  return { user: result.user, accessToken: credential?.accessToken ?? null };
 }
 
 export async function requestWorkspaceToken(): Promise<string | null> {
-  const res = await signInWithGoogle();
-  return res.accessToken;
+  const opId = ++authOpCounter;
+  const result = await signInWithPopup(auth, workspaceProvider);
+  if (opId !== authOpCounter) {
+    throw new Error('Auth operation superseded');
+  }
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  cachedWorkspaceToken = credential?.accessToken ?? null;
+  return cachedWorkspaceToken;
 }
 
 // Bulletproof logout: clears in-memory token, guards against hanging signOut, avoids auth races

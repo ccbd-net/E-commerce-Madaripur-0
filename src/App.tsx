@@ -286,8 +286,47 @@ export default function App() {
     try {
       await signInWithGoogle();
       showToast(t(lang, 'সফলভাবে লগইন হয়েছে!', 'Signed in successfully!'));
-    } catch {
-      showToast(t(lang, 'লগইন বাতিল হয়েছে বা পপ-আপ ব্লক করা হয়েছে।', 'Sign-in was cancelled or blocked.'));
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      console.error('Google sign-in error:', err);
+      if (code === 'auth/unauthorized-domain') {
+        showToast(
+          t(
+            lang,
+            'এই ডোমেইনটি Firebase Authorized Domains-এ যুক্ত করা হয়নি।',
+            'This domain is not in Firebase Authorized Domains yet.'
+          )
+        );
+      } else if (code === 'auth/popup-blocked') {
+        showToast(
+          t(
+            lang,
+            'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।',
+            'Popup was blocked by browser. Please allow popups and retry.'
+          )
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        showToast(
+          t(
+            lang,
+            'Firebase Console-এ Google Sign-In চালু করুন।',
+            'Enable Google Sign-In in Firebase Console.'
+          )
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        showToast(t(lang, 'লগইন বাতিল করা হয়েছে।', 'Sign-in popup was closed.'));
+      } else {
+        showToast(
+          t(
+            lang,
+            `লগইন হয়নি (${code || 'error'})। আবার চেষ্টা করুন।`,
+            `Sign-in failed (${code || 'error'}). Please retry.`
+          )
+        );
+      }
     } finally {
       setAuthLoading(false);
     }
