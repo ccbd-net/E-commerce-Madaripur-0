@@ -139,6 +139,22 @@
       },
       "required": ["id", "actorUid", "actorEmail", "action", "targetType", "targetId", "createdAt"]
     },
+    "Category": {
+      "title": "Category",
+      "description": "Dynamic marketplace product category managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameBn": { "type": "string", "maxLength": 100 },
+        "nameEn": { "type": "string", "maxLength": 100 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "sortOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "suspended", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameBn", "nameEn", "status", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Read-only startup connection check sentinel.",
@@ -152,6 +168,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
       "description": "User accounts and roles (only bootstrapped Super Admin email may have admin role)."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Marketplace categories with public read and admin-only write access."
     },
     "/shops/{shopId}": {
       "schema": { "$ref": "#/entities/Shop" },

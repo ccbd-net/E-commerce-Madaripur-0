@@ -60,7 +60,7 @@ export const HelpView: React.FC<{ lang: Language }> = ({ lang }) => {
           <p>
             {t(
               lang,
-              'এই অ্যাপটি ডেলিভারি ও দোকানের লোকেশন প্রদর্শনে Google Maps Platform ব্যবহার করে এবং Google Maps End User Terms ও Privacy Policy অনুসরণ করে।',
+              'এই অ্যাপটি ডেলিভারি ও সেলারের লোকেশন প্রদর্শনে Google Maps Platform ব্যবহার করে এবং Google Maps End User Terms ও Privacy Policy অনুসরণ করে।',
               'This marketplace integrates Google Maps features for shop and delivery pinning, subject to Google Maps End User Additional Terms and Google Privacy Policy.'
             )}
           </p>

@@ -38,6 +38,11 @@ export interface CategoryInfo {
   nameBn: string;
   nameEn: string;
   imageUrl?: string;
+  sortOrder?: number;
+  status?: EntityStatus;
+  isDefault?: boolean;
+  createdAt?: string | unknown;
+  updatedAt?: string | unknown;
 }
 
 export interface UserProfile {

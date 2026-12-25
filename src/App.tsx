@@ -32,7 +32,12 @@ import { SellerPanelView } from './components/SellerPanelView';
 import { ShopViewModal } from './components/ShopViewModal';
 import { StorefrontView } from './components/StorefrontView';
 import { TrackOrderView } from './components/TrackOrderView';
-import { DEFAULT_PRODUCTS, DEFAULT_SHOPS, SUPER_ADMIN_EMAIL } from './lib/constants';
+import {
+  CATEGORIES as DEFAULT_CATEGORIES,
+  DEFAULT_PRODUCTS,
+  DEFAULT_SHOPS,
+  SUPER_ADMIN_EMAIL,
+} from './lib/constants';
 import {
   db,
   OperationType,
@@ -46,6 +51,7 @@ import {
   ActiveView,
   AuditLog,
   CartItem,
+  CategoryInfo,
   EntityStatus,
   Language,
   Order,
@@ -58,11 +64,24 @@ import {
   UserProfile,
 } from './lib/types';
 
-function mergeById<T extends { id: string }>(defaults: T[], remote: T[]): T[] {
+function mergeById<T extends { id: string; status?: EntityStatus }>(
+  defaults: T[],
+  remote: T[]
+): T[] {
   const byId: Record<string, T> = {};
   for (const item of defaults) byId[item.id] = item;
   for (const item of remote) byId[item.id] = item;
-  return Object.values(byId);
+  return Object.values(byId).filter((item) => item.status !== 'rejected');
+}
+
+function makeSlugId(prefix: string, raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || `${prefix}-${Date.now()}`;
 }
 
 function makeId(prefix: string): string {
@@ -84,6 +103,7 @@ export default function App() {
 
   const [remoteShops, setRemoteShops] = useState<Shop[]>([]);
   const [remoteProducts, setRemoteProducts] = useState<Product[]>([]);
+  const [remoteCategories, setRemoteCategories] = useState<CategoryInfo[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -110,10 +130,13 @@ export default function App() {
 
   const shops = mergeById(DEFAULT_SHOPS, remoteShops);
   const products = mergeById(DEFAULT_PRODUCTS, remoteProducts);
+  const categories = mergeById(DEFAULT_CATEGORIES, remoteCategories).sort(
+    (a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)
+  );
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3200);
+    setTimeout(() => setToast(''), 4000);
   };
 
   useEffect(() => {
@@ -136,12 +159,16 @@ export default function App() {
     testConnection();
     const loadCatalog = async () => {
       try {
-        const [sSnap, pSnap] = await Promise.all([
-          getDocs(query(collection(db, 'shops'), limit(60))),
-          getDocs(query(collection(db, 'products'), limit(100))),
+        const [sSnap, pSnap, cSnap] = await Promise.all([
+          getDocs(query(collection(db, 'shops'), limit(100))),
+          getDocs(query(collection(db, 'products'), limit(150))),
+          getDocs(query(collection(db, 'categories'), limit(80))),
         ]);
         setRemoteShops(sSnap.docs.map((d) => ({ ...(d.data() as Shop), id: d.id })));
         setRemoteProducts(pSnap.docs.map((d) => ({ ...(d.data() as Product), id: d.id })));
+        setRemoteCategories(
+          cSnap.docs.map((d) => ({ ...(d.data() as CategoryInfo), id: d.id }))
+        );
       } catch (err) {
         console.warn('Public catalog read fallback to curated defaults:', err);
       }
@@ -163,7 +190,8 @@ export default function App() {
       }
 
       const isRootAdmin =
-        fbUser.emailVerified && fbUser.email === SUPER_ADMIN_EMAIL;
+        fbUser.emailVerified &&
+        fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
       const userRef = doc(db, 'users', fbUser.uid);
 
       try {
@@ -304,8 +332,8 @@ export default function App() {
         showToast(
           t(
             lang,
-            'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।',
-            'Popup was blocked by browser. Please allow popups and retry.'
+            'ব্রাউজার পপ-আপ ব্লক করেছে। Chrome/Safari-তে খুলে পপ-আপ অনুমতি দিন।',
+            'Popup blocked by browser. Open in Chrome/Safari and allow popups.'
           )
         );
       } else if (code === 'auth/operation-not-allowed') {
@@ -316,7 +344,26 @@ export default function App() {
             'Enable Google Sign-In in Firebase Console.'
           )
         );
-      } else if (code === 'auth/popup-closed-by-user') {
+      } else if (code === 'auth/network-request-failed') {
+        showToast(
+          t(
+            lang,
+            'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
+            'Network error. Please check your internet connection.'
+          )
+        );
+      } else if (code === 'auth/user-disabled') {
+        showToast(
+          t(
+            lang,
+            'এই অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।',
+            'This account has been disabled.'
+          )
+        );
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
         showToast(t(lang, 'লগইন বাতিল করা হয়েছে।', 'Sign-in popup was closed.'));
       } else {
         showToast(
@@ -402,6 +449,7 @@ export default function App() {
     address: string;
     phone: string;
     description: string;
+    logoUrl?: string;
     status?: EntityStatus;
   }): Promise<Shop> => {
     if (!user) throw new Error('Please sign in first');
@@ -417,6 +465,7 @@ export default function App() {
       upazila: data.upazila,
       address: data.address,
       phone: data.phone,
+      logoUrl: data.logoUrl || '',
       status,
       lat: null,
       lng: null,
@@ -429,12 +478,125 @@ export default function App() {
     });
     setRemoteShops((prev) => [shopObj, ...prev.filter((s) => s.id !== id)]);
     await writeAudit('CREATE_SHOP', 'shop', id, `${shopObj.name} (${status})`);
-    showToast(t(lang, 'দোকান তৈরি হয়েছে!', 'Shop created!'));
+    showToast(t(lang, 'সেলার তৈরি হয়েছে!', 'Seller shop created!'));
     return shopObj;
   };
 
+  const handleUpdateShop = async (
+    shop: Shop,
+    updates: {
+      name: string;
+      nameBn: string;
+      upazila: UpazilaId;
+      address: string;
+      phone: string;
+      description: string;
+      logoUrl?: string;
+      status?: EntityStatus;
+    }
+  ) => {
+    if (!user) throw new Error('Sign in required');
+    const nextStatus =
+      user.role === 'admin' && updates.status ? updates.status : shop.status;
+    const ref = doc(db, 'shops', shop.id);
+    const snap = await getDoc(ref);
+    const updatedLocal: Shop = {
+      ...shop,
+      name: updates.name,
+      nameBn: updates.nameBn || updates.name,
+      upazila: updates.upazila,
+      address: updates.address,
+      phone: updates.phone,
+      description: updates.description,
+      logoUrl: updates.logoUrl !== undefined ? updates.logoUrl : shop.logoUrl || '',
+      status: nextStatus,
+    };
+
+    if (snap.exists()) {
+      const patch: Record<string, unknown> = {
+        name: updatedLocal.name,
+        nameBn: updatedLocal.nameBn,
+        upazila: updatedLocal.upazila,
+        address: updatedLocal.address,
+        phone: updatedLocal.phone,
+        description: updatedLocal.description,
+        logoUrl: updatedLocal.logoUrl || '',
+        updatedAt: serverTimestamp(),
+      };
+      if (user.role === 'admin' && updates.status) {
+        patch.status = nextStatus;
+      }
+      await updateDoc(ref, patch);
+    } else {
+      await setDoc(ref, {
+        id: updatedLocal.id,
+        ownerUid: updatedLocal.ownerUid || user.uid,
+        name: updatedLocal.name,
+        nameBn: updatedLocal.nameBn,
+        slug: updatedLocal.slug || updatedLocal.id,
+        description: updatedLocal.description || '',
+        upazila: updatedLocal.upazila,
+        address: updatedLocal.address || '',
+        phone: updatedLocal.phone || '',
+        logoUrl: updatedLocal.logoUrl || '',
+        coverUrl: updatedLocal.coverUrl || '',
+        status: nextStatus,
+        lat: updatedLocal.lat ?? null,
+        lng: updatedLocal.lng ?? null,
+        rating: updatedLocal.rating ?? 4.8,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    setRemoteShops((prev) => [updatedLocal, ...prev.filter((s) => s.id !== shop.id)]);
+    await writeAudit('UPDATE_SHOP', 'shop', shop.id, `${updatedLocal.name}`);
+    showToast(t(lang, 'সেলারের তথ্য আপডেট হয়েছে!', 'Seller info updated!'));
+  };
+
+  const handleDeleteShop = async (shop: Shop) => {
+    if (!user) throw new Error('Sign in required');
+    const isDefault = DEFAULT_SHOPS.some((d) => d.id === shop.id);
+    const ref = doc(db, 'shops', shop.id);
+    if (isDefault) {
+      // Tombstone default shop as rejected so it stays removed across reloads
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, { status: 'rejected', updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(ref, {
+          id: shop.id,
+          ownerUid: shop.ownerUid || 'seed-admin',
+          name: shop.name,
+          nameBn: shop.nameBn || shop.name,
+          slug: shop.slug || shop.id,
+          description: shop.description || '',
+          upazila: shop.upazila,
+          address: shop.address || '',
+          phone: shop.phone || '',
+          logoUrl: shop.logoUrl || '',
+          coverUrl: shop.coverUrl || '',
+          status: 'rejected',
+          lat: shop.lat ?? null,
+          lng: shop.lng ?? null,
+          rating: shop.rating ?? 4.8,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setRemoteShops((prev) => [
+        { ...shop, status: 'rejected' },
+        ...prev.filter((s) => s.id !== shop.id),
+      ]);
+    } else {
+      await deleteDoc(ref);
+      setRemoteShops((prev) => prev.filter((s) => s.id !== shop.id));
+    }
+    await writeAudit('DELETE_SHOP', 'shop', shop.id, shop.name);
+    showToast(t(lang, 'সেলার মুছে ফেলা হয়েছে।', 'Seller removed.'));
+  };
+
   const handleUpdateShopStatus = async (shop: Shop, status: EntityStatus) => {
-    // setDoc upsert fallback so default/curated shops can be approved/suspended safely
     const payload: Record<string, unknown> = {
       id: shop.id,
       ownerUid: shop.ownerUid || 'seed-admin',
@@ -465,7 +627,7 @@ export default function App() {
       return [updated, ...prev.filter((s) => s.id !== shop.id)];
     });
     await writeAudit('UPDATE_SHOP_STATUS', 'shop', shop.id, `${shop.name} -> ${status}`);
-    showToast(t(lang, `দোকান স্ট্যাটাস আপডেট হয়েছে: ${status}`, `Shop status updated: ${status}`));
+    showToast(t(lang, `সেলার স্ট্যাটাস আপডেট হয়েছে: ${status}`, `Seller status updated: ${status}`));
   };
 
   const handleSaveShopLocation = async (shopId: string, lat: number, lng: number) => {
@@ -511,7 +673,7 @@ export default function App() {
   }) => {
     if (!user) throw new Error('Sign in required');
     const chosenShop = shops.find((s) => s.id === data.shopId);
-    if (!chosenShop) throw new Error('Chosen shop not found');
+    if (!chosenShop) throw new Error('Chosen seller shop not found');
     const id = makeId('prod');
     const prodObj: Product = {
       id,
@@ -540,18 +702,254 @@ export default function App() {
     await writeAudit('ADD_PRODUCT', 'product', id, `${prodObj.name} -> ${prodObj.shopName}`);
   };
 
-  const handleDeleteProduct = async (productId: string) => {
-    try {
-      await deleteDoc(doc(db, 'products', productId));
-    } catch {
-      // ignore if curated default
+  const handleUpdateProduct = async (
+    product: Product,
+    data: {
+      shopId: string;
+      name: string;
+      nameBn: string;
+      category: string;
+      price: number;
+      originalPrice: number;
+      stock: number;
+      isFlashSale: boolean;
+      description: string;
+      imageUrl: string;
+      status?: EntityStatus;
     }
-    setRemoteProducts((prev) => prev.filter((p) => p.id !== productId));
+  ) => {
+    if (!user) throw new Error('Sign in required');
+    const chosenShop = shops.find((s) => s.id === data.shopId) || {
+      id: product.shopId,
+      name: product.shopName,
+      nameBn: product.shopName,
+      ownerUid: product.ownerUid,
+    };
+    const nextShopName = chosenShop.nameBn || chosenShop.name;
+    const nextStatus =
+      user.role === 'admin' && data.status ? data.status : product.status;
+
+    const updatedProd: Product = {
+      ...product,
+      shopId: chosenShop.id,
+      shopName: nextShopName,
+      name: data.name,
+      nameBn: data.nameBn || data.name,
+      category: data.category,
+      description: data.description,
+      price: data.price,
+      originalPrice: data.originalPrice,
+      stock: data.stock,
+      isFlashSale: data.isFlashSale,
+      imageUrl: data.imageUrl,
+      status: nextStatus,
+    };
+
+    const ref = doc(db, 'products', product.id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const patch: Record<string, unknown> = {
+        shopName: nextShopName,
+        name: updatedProd.name,
+        nameBn: updatedProd.nameBn,
+        category: updatedProd.category,
+        description: updatedProd.description,
+        price: updatedProd.price,
+        originalPrice: updatedProd.originalPrice,
+        stock: updatedProd.stock,
+        isFlashSale: updatedProd.isFlashSale,
+        imageUrl: updatedProd.imageUrl || '',
+        updatedAt: serverTimestamp(),
+      };
+      if (user.role === 'admin') {
+        patch.shopId = updatedProd.shopId;
+        patch.status = nextStatus;
+      }
+      await updateDoc(ref, patch);
+    } else {
+      await setDoc(ref, {
+        id: updatedProd.id,
+        shopId: updatedProd.shopId,
+        shopName: updatedProd.shopName,
+        ownerUid: updatedProd.ownerUid || user.uid,
+        name: updatedProd.name,
+        nameBn: updatedProd.nameBn,
+        category: updatedProd.category,
+        description: updatedProd.description || '',
+        price: updatedProd.price,
+        originalPrice: updatedProd.originalPrice ?? updatedProd.price,
+        stock: updatedProd.stock,
+        isFlashSale: !!updatedProd.isFlashSale,
+        imageUrl: updatedProd.imageUrl || '',
+        status: nextStatus,
+        rating: updatedProd.rating ?? 4.8,
+        soldCount: updatedProd.soldCount ?? 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    setRemoteProducts((prev) => [updatedProd, ...prev.filter((p) => p.id !== product.id)]);
+    await writeAudit('UPDATE_PRODUCT', 'product', product.id, updatedProd.name);
+    showToast(t(lang, 'পণ্য আপডেট হয়েছে!', 'Product updated!'));
+  };
+
+  const handleDeleteProduct = async (product: Product) => {
+    const isDefault = DEFAULT_PRODUCTS.some((d) => d.id === product.id);
+    const ref = doc(db, 'products', product.id);
+    if (isDefault) {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, { status: 'rejected', updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(ref, {
+          id: product.id,
+          shopId: product.shopId,
+          shopName: product.shopName,
+          ownerUid: product.ownerUid || 'seed-admin',
+          name: product.name,
+          nameBn: product.nameBn || product.name,
+          category: product.category,
+          description: product.description || '',
+          price: product.price,
+          originalPrice: product.originalPrice ?? product.price,
+          stock: product.stock,
+          isFlashSale: !!product.isFlashSale,
+          imageUrl: product.imageUrl || '',
+          status: 'rejected',
+          rating: product.rating ?? 4.8,
+          soldCount: product.soldCount ?? 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setRemoteProducts((prev) => [
+        { ...product, status: 'rejected' },
+        ...prev.filter((p) => p.id !== product.id),
+      ]);
+    } else {
+      await deleteDoc(ref);
+      setRemoteProducts((prev) => prev.filter((p) => p.id !== product.id));
+    }
+    await writeAudit('DELETE_PRODUCT', 'product', product.id, product.name);
     showToast(t(lang, 'পণ্য মুছে ফেলা হয়েছে।', 'Product removed.'));
   };
 
+  const handleCreateCategory = async (data: {
+    id?: string;
+    nameBn: string;
+    nameEn: string;
+    imageUrl?: string;
+    sortOrder?: number;
+  }) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    const id = data.id?.trim()
+      ? makeSlugId('cat', data.id)
+      : makeSlugId('cat', data.nameEn || data.nameBn);
+    const catObj: CategoryInfo = {
+      id,
+      nameBn: data.nameBn.trim(),
+      nameEn: data.nameEn.trim() || data.nameBn.trim(),
+      imageUrl: data.imageUrl?.trim() || '',
+      sortOrder: data.sortOrder ?? categories.length + 1,
+      status: 'approved',
+    };
+    await setDoc(doc(db, 'categories', id), {
+      id: catObj.id,
+      nameBn: catObj.nameBn,
+      nameEn: catObj.nameEn,
+      imageUrl: catObj.imageUrl || '',
+      sortOrder: catObj.sortOrder,
+      status: 'approved',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    setRemoteCategories((prev) => [catObj, ...prev.filter((c) => c.id !== id)]);
+    await writeAudit('CREATE_CATEGORY', 'category', id, `${catObj.nameBn} / ${catObj.nameEn}`);
+    showToast(t(lang, 'নতুন ক্যাটাগরি যোগ হয়েছে!', 'Category added!'));
+  };
+
+  const handleUpdateCategory = async (
+    cat: CategoryInfo,
+    updates: {
+      nameBn: string;
+      nameEn: string;
+      imageUrl?: string;
+      sortOrder?: number;
+    }
+  ) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    const updatedCat: CategoryInfo = {
+      ...cat,
+      nameBn: updates.nameBn.trim(),
+      nameEn: updates.nameEn.trim() || updates.nameBn.trim(),
+      imageUrl: updates.imageUrl !== undefined ? updates.imageUrl.trim() : cat.imageUrl || '',
+      sortOrder: updates.sortOrder ?? cat.sortOrder ?? 10,
+      status: 'approved',
+    };
+    const ref = doc(db, 'categories', cat.id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        nameBn: updatedCat.nameBn,
+        nameEn: updatedCat.nameEn,
+        imageUrl: updatedCat.imageUrl || '',
+        sortOrder: updatedCat.sortOrder,
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: updatedCat.id,
+        nameBn: updatedCat.nameBn,
+        nameEn: updatedCat.nameEn,
+        imageUrl: updatedCat.imageUrl || '',
+        sortOrder: updatedCat.sortOrder,
+        status: 'approved',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    setRemoteCategories((prev) => [updatedCat, ...prev.filter((c) => c.id !== cat.id)]);
+    await writeAudit('UPDATE_CATEGORY', 'category', cat.id, `${updatedCat.nameBn}`);
+    showToast(t(lang, 'ক্যাটাগরি আপডেট হয়েছে!', 'Category updated!'));
+  };
+
+  const handleDeleteCategory = async (cat: CategoryInfo) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    const isDefault = DEFAULT_CATEGORIES.some((d) => d.id === cat.id);
+    const ref = doc(db, 'categories', cat.id);
+    if (isDefault) {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, { status: 'rejected', updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(ref, {
+          id: cat.id,
+          nameBn: cat.nameBn,
+          nameEn: cat.nameEn,
+          imageUrl: cat.imageUrl || '',
+          sortOrder: cat.sortOrder ?? 10,
+          status: 'rejected',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setRemoteCategories((prev) => [
+        { ...cat, status: 'rejected' },
+        ...prev.filter((c) => c.id !== cat.id),
+      ]);
+    } else {
+      await deleteDoc(ref);
+      setRemoteCategories((prev) => prev.filter((c) => c.id !== cat.id));
+    }
+    if (category === cat.id) setCategory('all');
+    await writeAudit('DELETE_CATEGORY', 'category', cat.id, `${cat.nameBn}`);
+    showToast(t(lang, 'ক্যাটাগরি মুছে ফেলা হয়েছে।', 'Category deleted.'));
+  };
+
   const handleToggleUserRole = async (target: UserProfile, nextRole: 'customer' | 'seller') => {
-    if (target.email === SUPER_ADMIN_EMAIL) return;
+    if (target.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) return;
     await updateDoc(doc(db, 'users', target.uid), {
       role: nextRole,
       updatedAt: serverTimestamp(),
@@ -687,7 +1085,7 @@ export default function App() {
   const handleBecomeSeller = () => {
     if (!user) {
       setAccountOpen(true);
-      showToast(t(lang, 'দোকান খুলতে আগে Google দিয়ে লগইন করুন।', 'Sign in with Google to open a shop.'));
+      showToast(t(lang, 'সেলার অ্যাকাউন্ট খুলতে আগে Google দিয়ে লগইন করুন।', 'Sign in with Google to become a seller.'));
       return;
     }
     setActiveView('seller');
@@ -721,6 +1119,7 @@ export default function App() {
             onToggleLang={() => setLang((l) => (l === 'bn' ? 'en' : 'bn'))}
             search={search}
             onSearchChange={setSearch}
+            categories={categories}
             category={category}
             onCategoryChange={setCategory}
             upazila={upazila}
@@ -740,6 +1139,7 @@ export default function App() {
             {(activeView === 'home' || activeView === 'categories') && (
               <StorefrontView
                 lang={lang}
+                categories={categories}
                 products={products}
                 shops={shops}
                 selectedCategory={category}
@@ -773,13 +1173,17 @@ export default function App() {
               <SellerPanelView
                 lang={lang}
                 user={user}
+                categories={categories}
                 shops={shops}
                 products={products}
                 sellerOrders={sellerOrders}
                 initialShopId={sellerPresetShopId}
                 onCreateShop={handleCreateShop}
+                onUpdateShop={handleUpdateShop}
+                onDeleteShop={handleDeleteShop}
                 onSaveShopLocation={handleSaveShopLocation}
                 onAddProduct={handleAddProduct}
+                onUpdateProduct={handleUpdateProduct}
                 onDeleteProduct={handleDeleteProduct}
                 onUpdateSellerOrderStatus={handleUpdateSellerOrderStatus}
               />
@@ -790,12 +1194,21 @@ export default function App() {
                 lang={lang}
                 user={user}
                 users={allUsers}
+                categories={categories}
                 shops={shops}
                 products={products}
                 orders={orders}
                 auditLogs={auditLogs}
                 onCreateShop={handleCreateShop}
+                onUpdateShop={handleUpdateShop}
+                onDeleteShop={handleDeleteShop}
                 onUpdateShopStatus={handleUpdateShopStatus}
+                onAddProduct={handleAddProduct}
+                onUpdateProduct={handleUpdateProduct}
+                onDeleteProduct={handleDeleteProduct}
+                onCreateCategory={handleCreateCategory}
+                onUpdateCategory={handleUpdateCategory}
+                onDeleteCategory={handleDeleteCategory}
                 onToggleUserRole={handleToggleUserRole}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
                 onOpenMemo={(o) => setMemoOrder(o)}

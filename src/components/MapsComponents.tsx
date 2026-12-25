@@ -240,8 +240,8 @@ export const ShopLocationMap: React.FC<ShopMapProps> = ({
         <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
           {t(
             lang,
-            'এই দোকানটি এখনো ম্যাপে সঠিক পিন সংরক্ষণ করেনি — মাদারীপুর এলাকা দেখানো হচ্ছে।',
-            'This shop has not pinned its exact street location yet — showing the Madaripur region.'
+            'এই সেলারটি এখনো ম্যাপে সঠিক পিন সংরক্ষণ করেনি — মাদারীপুর এলাকা দেখানো হচ্ছে।',
+            'This seller has not pinned its exact street location yet — showing the Madaripur region.'
           )}
         </p>
       )}

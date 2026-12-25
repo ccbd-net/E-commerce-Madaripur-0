@@ -72,7 +72,7 @@ export const ShopViewModal: React.FC<Props> = ({
           {/* Interactive Google Map */}
           <div className="space-y-2">
             <h4 className="text-sm font-bold text-[#0F172A]">
-              {t(lang, 'দোকানের লোকেশন (Google Maps)', 'Shop Location (Google Maps)')}
+              {t(lang, 'সেলারের লোকেশন (Google Maps)', 'Seller Location (Google Maps)')}
             </h4>
             <ShopLocationMap
               lang={lang}
@@ -86,11 +86,11 @@ export const ShopViewModal: React.FC<Props> = ({
           {/* Shop Products */}
           <div className="space-y-3">
             <h4 className="text-sm font-bold text-[#0F172A]">
-              {t(lang, 'এই দোকানের পণ্যসমূহ', 'Products from this shop')}
+              {t(lang, 'এই সেলারের পণ্যসমূহ', 'Products from this seller')}
             </h4>
             {shopProducts.length === 0 ? (
               <p className="text-xs text-slate-500 py-4 text-center">
-                {t(lang, 'এই দোকানে এখনো কোনো পণ্য নেই।', 'No products listed in this shop yet.')}
+                {t(lang, 'এই সেলারের এখনো কোনো পণ্য নেই।', 'No products listed by this seller yet.')}
               </p>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

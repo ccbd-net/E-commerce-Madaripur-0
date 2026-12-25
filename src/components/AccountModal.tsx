@@ -117,7 +117,7 @@ export const AccountModal: React.FC<Props> = ({
               <Store className="h-4 w-4 text-[#F85606]" />
               {user && (user.role === 'seller' || user.role === 'admin')
                 ? t(lang, 'সেলার প্যানেল', 'Seller Panel')
-                : t(lang, 'সেলার হন / দোকান খুলুন', 'Become a Seller')}
+                : t(lang, 'সেলার হন / অ্যাকাউন্ট খুলুন', 'Become a Seller')}
             </button>
 
             {user?.role === 'admin' && (

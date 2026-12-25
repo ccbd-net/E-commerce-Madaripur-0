@@ -9,12 +9,13 @@ import {
   Store,
   Zap,
 } from 'lucide-react';
-import { CATEGORIES, HERO_SLIDES, UPAZILA_MAP } from '../lib/constants';
+import { HERO_SLIDES, UPAZILA_MAP } from '../lib/constants';
 import { formatBDT, t } from '../lib/i18n';
-import { Language, Product, Shop } from '../lib/types';
+import { CategoryInfo, Language, Product, Shop } from '../lib/types';
 
 interface Props {
   lang: Language;
+  categories: CategoryInfo[];
   products: Product[];
   shops: Shop[];
   selectedCategory: string;
@@ -29,6 +30,7 @@ interface Props {
 
 export const StorefrontView: React.FC<Props> = ({
   lang,
+  categories,
   products,
   shops,
   selectedCategory,
@@ -199,7 +201,7 @@ export const StorefrontView: React.FC<Props> = ({
           )}
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3">
-          {CATEGORIES.map((cat) => {
+          {categories.map((cat) => {
             const active = selectedCategory === cat.id;
             return (
               <button
@@ -239,7 +241,7 @@ export const StorefrontView: React.FC<Props> = ({
       {mode === 'home' && approvedShops.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-base sm:text-lg font-bold text-[#0F172A]">
-            {t(lang, 'যাচাইকৃত স্থানীয় দোকান', 'Verified Local Shops')}
+            {t(lang, 'যাচাইকৃত স্থানীয় সেলার', 'Verified Local Sellers')}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {approvedShops.map((shop) => {

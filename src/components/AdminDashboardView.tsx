@@ -1,18 +1,30 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   ClipboardList,
   FileText,
+  FolderTree,
   HardDrive,
+  Image as ImageIcon,
   Mail,
   MapPin,
   Navigation,
+  Package,
+  Pencil,
   Plus,
   ShieldCheck,
   Store,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import { SUPER_ADMIN_EMAIL, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
+import {
+  DEMO_IMAGE_PRESETS,
+  SUPER_ADMIN_EMAIL,
+  UPAZILA_MAP,
+  UPAZILAS,
+} from '../lib/constants';
 import { getWorkspaceAccessToken, requestWorkspaceToken } from '../lib/firebase';
 import {
   formatBDT,
@@ -21,8 +33,10 @@ import {
   STATUS_LABELS,
   t,
 } from '../lib/i18n';
+import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
   AuditLog,
+  CategoryInfo,
   EntityStatus,
   Language,
   Order,
@@ -41,12 +55,21 @@ import {
 } from '../lib/workspace';
 import { DeliveryMapModal } from './MapsComponents';
 
-type AdminTab = 'overview' | 'approvals' | 'users' | 'orders' | 'workspace' | 'audit';
+type AdminTab =
+  | 'overview'
+  | 'approvals'
+  | 'products'
+  | 'categories'
+  | 'users'
+  | 'orders'
+  | 'workspace'
+  | 'audit';
 
 interface Props {
   lang: Language;
   user: UserProfile | null;
   users: UserProfile[];
+  categories: CategoryInfo[];
   shops: Shop[];
   products: Product[];
   orders: Order[];
@@ -58,9 +81,70 @@ interface Props {
     address: string;
     phone: string;
     description: string;
+    logoUrl?: string;
     status?: EntityStatus;
   }) => Promise<Shop>;
+  onUpdateShop: (
+    shop: Shop,
+    updates: {
+      name: string;
+      nameBn: string;
+      upazila: UpazilaId;
+      address: string;
+      phone: string;
+      description: string;
+      logoUrl?: string;
+      status?: EntityStatus;
+    }
+  ) => Promise<void>;
+  onDeleteShop: (shop: Shop) => Promise<void>;
   onUpdateShopStatus: (shop: Shop, status: EntityStatus) => Promise<void>;
+  onAddProduct: (data: {
+    shopId: string;
+    name: string;
+    nameBn: string;
+    category: string;
+    price: number;
+    originalPrice: number;
+    stock: number;
+    isFlashSale: boolean;
+    description: string;
+    imageUrl: string;
+  }) => Promise<void>;
+  onUpdateProduct: (
+    product: Product,
+    data: {
+      shopId: string;
+      name: string;
+      nameBn: string;
+      category: string;
+      price: number;
+      originalPrice: number;
+      stock: number;
+      isFlashSale: boolean;
+      description: string;
+      imageUrl: string;
+      status?: EntityStatus;
+    }
+  ) => Promise<void>;
+  onDeleteProduct: (product: Product) => Promise<void>;
+  onCreateCategory: (data: {
+    id?: string;
+    nameBn: string;
+    nameEn: string;
+    imageUrl?: string;
+    sortOrder?: number;
+  }) => Promise<void>;
+  onUpdateCategory: (
+    cat: CategoryInfo,
+    updates: {
+      nameBn: string;
+      nameEn: string;
+      imageUrl?: string;
+      sortOrder?: number;
+    }
+  ) => Promise<void>;
+  onDeleteCategory: (cat: CategoryInfo) => Promise<void>;
   onToggleUserRole: (target: UserProfile, nextRole: 'customer' | 'seller') => Promise<void>;
   onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
   onOpenMemo: (order: Order) => void;
@@ -71,12 +155,21 @@ export const AdminDashboardView: React.FC<Props> = ({
   lang,
   user,
   users,
+  categories,
   shops,
   products,
   orders,
   auditLogs,
   onCreateShop,
+  onUpdateShop,
+  onDeleteShop,
   onUpdateShopStatus,
+  onAddProduct,
+  onUpdateProduct,
+  onDeleteProduct,
+  onCreateCategory,
+  onUpdateCategory,
+  onDeleteCategory,
   onToggleUserRole,
   onUpdateOrderStatus,
   onOpenMemo,
@@ -84,14 +177,51 @@ export const AdminDashboardView: React.FC<Props> = ({
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
 
-  // Direct Add New Shop form
+  // Direct Add / Edit Seller form state
+  const [editingShop, setEditingShop] = useState<Shop | null>(null);
   const [shopName, setShopName] = useState('');
   const [shopNameBn, setShopNameBn] = useState('');
   const [shopUpazila, setShopUpazila] = useState<UpazilaId>('sadar');
   const [shopPhone, setShopPhone] = useState('');
   const [shopAddress, setShopAddress] = useState('');
-  const [creatingShop, setCreatingShop] = useState(false);
+  const [shopDesc, setShopDesc] = useState('');
+  const [shopStatus, setShopStatus] = useState<EntityStatus>('approved');
+  const [savingShop, setSavingShop] = useState(false);
   const [createdShop, setCreatedShop] = useState<Shop | null>(null);
+  const [confirmDeleteShopId, setConfirmDeleteShopId] = useState<string | null>(null);
+
+  // Admin Products management state
+  const [prodFilterShop, setProdFilterShop] = useState('all');
+  const [prodSearch, setProdSearch] = useState('');
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [prodModalOpen, setProdModalOpen] = useState(false);
+  const [prodShopId, setProdShopId] = useState('');
+  const [prodName, setProdName] = useState('');
+  const [prodNameBn, setProdNameBn] = useState('');
+  const [prodCat, setProdCat] = useState(categories[0]?.id || 'fashion');
+  const [prodPrice, setProdPrice] = useState('');
+  const [prodOrigPrice, setProdOrigPrice] = useState('');
+  const [prodStock, setProdStock] = useState('10');
+  const [prodFlash, setProdFlash] = useState(false);
+  const [prodDesc, setProdDesc] = useState('');
+  const [prodImg, setProdImg] = useState('');
+  const [savingProd, setSavingProd] = useState(false);
+  const [prodErr, setProdErr] = useState('');
+  const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
+  const prodCamRef = useRef<HTMLInputElement>(null);
+  const prodGalRef = useRef<HTMLInputElement>(null);
+
+  // Admin Categories management state
+  const [editingCat, setEditingCat] = useState<CategoryInfo | null>(null);
+  const [catSlug, setCatSlug] = useState('');
+  const [catNameBn, setCatNameBn] = useState('');
+  const [catNameEn, setCatNameEn] = useState('');
+  const [catImage, setCatImage] = useState('');
+  const [catOrder, setCatOrder] = useState('');
+  const [savingCat, setSavingCat] = useState(false);
+  const [catErr, setCatErr] = useState('');
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
+  const catGalRef = useRef<HTMLInputElement>(null);
 
   // Order Map modal
   const [mapOrder, setMapOrder] = useState<Order | null>(null);
@@ -126,28 +256,225 @@ export const AdminDashboardView: React.FC<Props> = ({
     .reduce((s, o) => s + o.total, 0);
   const pendingShopsCount = shops.filter((s) => s.status === 'pending').length;
 
-  const handleAddShop = async (e: React.FormEvent) => {
+  const resetShopForm = () => {
+    setEditingShop(null);
+    setShopName('');
+    setShopNameBn('');
+    setShopUpazila('sadar');
+    setShopPhone('');
+    setShopAddress('');
+    setShopDesc('');
+    setShopStatus('approved');
+  };
+
+  const handleSaveShop = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!shopName.trim()) return;
-    setCreatingShop(true);
+    setSavingShop(true);
     setCreatedShop(null);
     try {
-      const shop = await onCreateShop({
-        name: shopName.trim(),
-        nameBn: shopNameBn.trim() || shopName.trim(),
-        upazila: shopUpazila,
-        phone: shopPhone.trim(),
-        address: shopAddress.trim(),
-        description: '',
-        status: 'approved',
-      });
-      setCreatedShop(shop);
-      setShopName('');
-      setShopNameBn('');
-      setShopPhone('');
-      setShopAddress('');
+      if (editingShop) {
+        await onUpdateShop(editingShop, {
+          name: shopName.trim(),
+          nameBn: shopNameBn.trim() || shopName.trim(),
+          upazila: shopUpazila,
+          phone: shopPhone.trim(),
+          address: shopAddress.trim(),
+          description: shopDesc.trim(),
+          status: shopStatus,
+        });
+        resetShopForm();
+      } else {
+        const shop = await onCreateShop({
+          name: shopName.trim(),
+          nameBn: shopNameBn.trim() || shopName.trim(),
+          upazila: shopUpazila,
+          phone: shopPhone.trim(),
+          address: shopAddress.trim(),
+          description: shopDesc.trim(),
+          status: shopStatus,
+        });
+        setCreatedShop(shop);
+        resetShopForm();
+      }
     } finally {
-      setCreatingShop(false);
+      setSavingShop(false);
+    }
+  };
+
+  const startEditSeller = (s: Shop) => {
+    setEditingShop(s);
+    setShopName(s.name);
+    setShopNameBn(s.nameBn || '');
+    setShopUpazila(s.upazila);
+    setShopPhone(s.phone || '');
+    setShopAddress(s.address || '');
+    setShopDesc(s.description || '');
+    setShopStatus(s.status);
+    setTab('approvals');
+  };
+
+  // Product modal handlers
+  const openNewProductModal = () => {
+    setEditingProduct(null);
+    setProdShopId(shops[0]?.id || '');
+    setProdName('');
+    setProdNameBn('');
+    setProdCat(categories[0]?.id || 'fashion');
+    setProdPrice('');
+    setProdOrigPrice('');
+    setProdStock('10');
+    setProdFlash(false);
+    setProdDesc('');
+    setProdImg('');
+    setProdErr('');
+    setProdModalOpen(true);
+  };
+
+  const openEditProductModal = (p: Product) => {
+    setEditingProduct(p);
+    setProdShopId(p.shopId);
+    setProdName(p.name);
+    setProdNameBn(p.nameBn || '');
+    setProdCat(p.category || categories[0]?.id || 'fashion');
+    setProdPrice(String(p.price));
+    setProdOrigPrice(p.originalPrice ? String(p.originalPrice) : '');
+    setProdStock(String(p.stock));
+    setProdFlash(!!p.isFlashSale);
+    setProdDesc(p.description || '');
+    setProdImg(p.imageUrl || '');
+    setProdErr('');
+    setProdModalOpen(true);
+  };
+
+  const handleProductPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProdErr('');
+    try {
+      const { dataUrl } = await compressImageToDataUrl(file, 480);
+      setProdImg(dataUrl);
+    } catch (err) {
+      setProdErr(err instanceof Error ? err.message : 'Image error');
+    }
+  };
+
+  const handleSaveProductModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProdErr('');
+    if (!prodShopId) {
+      setProdErr(t(lang, 'একটি সেলার নির্বাচন করুন।', 'Select a seller.'));
+      return;
+    }
+    const priceNum = Number(prodPrice);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      setProdErr(t(lang, 'সঠিক মূল্য লিখুন।', 'Enter a valid price.'));
+      return;
+    }
+    setSavingProd(true);
+    try {
+      if (editingProduct) {
+        await onUpdateProduct(editingProduct, {
+          shopId: prodShopId,
+          name: prodName.trim(),
+          nameBn: prodNameBn.trim() || prodName.trim(),
+          category: prodCat,
+          price: priceNum,
+          originalPrice: Number(prodOrigPrice) || priceNum,
+          stock: Math.max(0, Number(prodStock) || 0),
+          isFlashSale: prodFlash,
+          description: prodDesc.trim(),
+          imageUrl: prodImg.trim() || editingProduct.imageUrl || DEMO_IMAGE_PRESETS[0].url,
+        });
+      } else {
+        await onAddProduct({
+          shopId: prodShopId,
+          name: prodName.trim(),
+          nameBn: prodNameBn.trim() || prodName.trim(),
+          category: prodCat,
+          price: priceNum,
+          originalPrice: Number(prodOrigPrice) || priceNum,
+          stock: Math.max(0, Number(prodStock) || 0),
+          isFlashSale: prodFlash,
+          description: prodDesc.trim(),
+          imageUrl: prodImg.trim() || DEMO_IMAGE_PRESETS[0].url,
+        });
+      }
+      setProdModalOpen(false);
+      setEditingProduct(null);
+    } catch (err) {
+      setProdErr(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSavingProd(false);
+    }
+  };
+
+  // Category handlers
+  const resetCatForm = () => {
+    setEditingCat(null);
+    setCatSlug('');
+    setCatNameBn('');
+    setCatNameEn('');
+    setCatImage('');
+    setCatOrder('');
+    setCatErr('');
+  };
+
+  const startEditCat = (cat: CategoryInfo) => {
+    setEditingCat(cat);
+    setCatSlug(cat.id);
+    setCatNameBn(cat.nameBn);
+    setCatNameEn(cat.nameEn);
+    setCatImage(cat.imageUrl || '');
+    setCatOrder(cat.sortOrder !== undefined ? String(cat.sortOrder) : '');
+    setCatErr('');
+  };
+
+  const handleCatPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCatErr('');
+    try {
+      const { dataUrl } = await compressImageToDataUrl(file, 360);
+      setCatImage(dataUrl);
+    } catch (err) {
+      setCatErr(err instanceof Error ? err.message : 'Image error');
+    }
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCatErr('');
+    if (!catNameBn.trim() && !catNameEn.trim()) {
+      setCatErr(t(lang, 'ক্যাটাগরির নাম লিখুন।', 'Category name is required.'));
+      return;
+    }
+    setSavingCat(true);
+    try {
+      const orderNum = catOrder.trim() ? Number(catOrder) : undefined;
+      if (editingCat) {
+        await onUpdateCategory(editingCat, {
+          nameBn: catNameBn.trim() || catNameEn.trim(),
+          nameEn: catNameEn.trim() || catNameBn.trim(),
+          imageUrl: catImage,
+          sortOrder: orderNum,
+        });
+      } else {
+        await onCreateCategory({
+          id: catSlug.trim() || undefined,
+          nameBn: catNameBn.trim() || catNameEn.trim(),
+          nameEn: catNameEn.trim() || catNameBn.trim(),
+          imageUrl: catImage,
+          sortOrder: orderNum,
+        });
+      }
+      resetCatForm();
+    } catch (err) {
+      setCatErr(err instanceof Error ? err.message : 'Failed to save category');
+    } finally {
+      setSavingCat(false);
     }
   };
 
@@ -200,11 +527,24 @@ export const AdminDashboardView: React.FC<Props> = ({
     }
   };
 
+  const filteredProducts = products.filter((p) => {
+    const matchShop = prodFilterShop === 'all' || p.shopId === prodFilterShop;
+    const q = prodSearch.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      `${p.name} ${p.nameBn || ''} ${p.shopName} ${p.category}`
+        .toLowerCase()
+        .includes(q);
+    return matchShop && matchQ;
+  });
+
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-    { id: 'approvals', label: `${t(lang, 'দোকান অনুমোদন', 'Approvals')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
+    { id: 'approvals', label: `${t(lang, 'সেলার', 'Sellers')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
+    { id: 'products', label: `${t(lang, 'পণ্য', 'Products')} (${products.length})`, icon: <Package className="h-3.5 w-3.5" /> },
+    { id: 'categories', label: `${t(lang, 'ক্যাটাগরি', 'Categories')} (${categories.length})`, icon: <FolderTree className="h-3.5 w-3.5" /> },
     { id: 'users', label: `${t(lang, 'ইউজার', 'Users')} (${users.length})`, icon: <Users className="h-3.5 w-3.5" /> },
-    { id: 'orders', label: `${t(lang, 'অর্ডার ও মেমো', 'Orders')} (${orders.length})`, icon: <FileText className="h-3.5 w-3.5" /> },
+    { id: 'orders', label: `${t(lang, 'অর্ডার', 'Orders')} (${orders.length})`, icon: <FileText className="h-3.5 w-3.5" /> },
     { id: 'workspace', label: 'Gmail & Drive', icon: <Mail className="h-3.5 w-3.5" /> },
     { id: 'audit', label: t(lang, 'অডিট লগ', 'Audit Logs'), icon: <ClipboardList className="h-3.5 w-3.5" /> },
   ];
@@ -247,15 +587,15 @@ export const AdminDashboardView: React.FC<Props> = ({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <KpiCard label={t(lang, 'মোট বিক্রি', 'Total Revenue')} value={formatBDT(totalRevenue)} accent />
             <KpiCard label={t(lang, 'মোট অর্ডার', 'Total Orders')} value={String(orders.length)} />
-            <KpiCard label={t(lang, 'মোট দোকান', 'Total Shops')} value={`${shops.length} (${pendingShopsCount} pending)`} />
-            <KpiCard label={t(lang, 'মোট পণ্য', 'Total Products')} value={String(products.length)} />
+            <KpiCard label={t(lang, 'মোট সেলার', 'Total Sellers')} value={`${shops.length} (${pendingShopsCount} pending)`} />
+            <KpiCard label={t(lang, 'মোট পণ্য / ক্যাটাগরি', 'Products / Categories')} value={`${products.length} / ${categories.length}`} />
           </div>
 
-          {/* Direct Add New Shop / Seller form */}
-          <form onSubmit={handleAddShop} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
+          {/* Direct Add New Seller Form */}
+          <form onSubmit={handleSaveShop} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
               <Plus className="h-4 w-4 text-[#F85606]" />
-              {t(lang, 'সরাসরি নতুন দোকান / সেলার যোগ করুন', 'Add New Shop / Seller Directly')}
+              {t(lang, 'সরাসরি নতুন সেলার যোগ করুন', 'Add New Seller Directly')}
             </h2>
 
             {createdShop && (
@@ -265,8 +605,8 @@ export const AdminDashboardView: React.FC<Props> = ({
                   <span>
                     {t(
                       lang,
-                      `"${createdShop.nameBn || createdShop.name}" দোকান তৈরি হয়েছে!`,
-                      `Shop "${createdShop.name}" created!`
+                      `"${createdShop.nameBn || createdShop.name}" সেলার তৈরি হয়েছে!`,
+                      `Seller "${createdShop.name}" created!`
                     )}
                   </span>
                 </div>
@@ -276,7 +616,7 @@ export const AdminDashboardView: React.FC<Props> = ({
                   className="inline-flex items-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-3 py-1.5 text-xs font-bold"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>+ এই দোকানে এখনই পণ্য যোগ করুন</span>
+                  <span>+ এই সেলারের পণ্য যোগ করুন</span>
                 </button>
               </div>
             )}
@@ -287,14 +627,14 @@ export const AdminDashboardView: React.FC<Props> = ({
                 required
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
-                placeholder={t(lang, 'দোকানের ইংরেজি নাম *', 'Shop Name (EN) *')}
+                placeholder={t(lang, 'সেলারের ইংরেজি নাম *', 'Seller Name (EN) *')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
               />
               <input
                 type="text"
                 value={shopNameBn}
                 onChange={(e) => setShopNameBn(e.target.value)}
-                placeholder={t(lang, 'দোকানের বাংলা নাম', 'Shop Name (BN)')}
+                placeholder={t(lang, 'সেলারের বাংলা নাম', 'Seller Name (BN)')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
               />
               <select
@@ -326,74 +666,551 @@ export const AdminDashboardView: React.FC<Props> = ({
 
             <button
               type="submit"
-              disabled={creatingShop}
+              disabled={savingShop}
               className="rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white px-5 py-2.5 text-sm font-bold"
             >
-              {creatingShop ? '...' : t(lang, 'দোকান তৈরি ও অনুমোদন করুন', 'Create & Approve Shop')}
+              {savingShop ? '...' : t(lang, 'সেলার তৈরি ও অনুমোদন করুন', 'Create & Approve Seller')}
             </button>
           </form>
         </div>
       )}
 
-      {/* APPROVALS */}
+      {/* SELLERS (ADD, EDIT, APPROVE, SUSPEND, DELETE) */}
       {tab === 'approvals' && (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {shops.map((shop) => {
-            const count = products.filter((p) => p.shopId === shop.id).length;
-            const upz = UPAZILA_MAP[shop.upazila];
-            const statusStyle =
-              shop.status === 'approved'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : shop.status === 'suspended'
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : 'bg-amber-50 text-amber-700 border-amber-200';
+        <div className="space-y-5">
+          <form onSubmit={handleSaveShop} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
+                {editingShop ? (
+                  <>
+                    <Pencil className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'সেলার এডিট করুন', 'Edit Seller')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'নতুন সেলার যোগ করুন', 'Add New Seller')}</span>
+                  </>
+                )}
+              </h2>
+              {editingShop && (
+                <button
+                  type="button"
+                  onClick={resetShopForm}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-rose-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t(lang, 'বাতিল', 'Cancel')}
+                </button>
+              )}
+            </div>
 
-            return (
-              <div key={shop.id} className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#0F172A] truncate">
-                      {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {upz ? (lang === 'bn' ? upz.nameBn : upz.nameEn) : shop.upazila} · <strong className="tabular-nums">{count} {t(lang, 'পণ্য', 'products')}</strong>
-                    </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                placeholder={t(lang, 'সেলারের ইংরেজি নাম *', 'Seller Name (EN) *')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopNameBn}
+                onChange={(e) => setShopNameBn(e.target.value)}
+                placeholder={t(lang, 'সেলারের বাংলা নাম', 'Seller Name (BN)')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <select
+                value={shopUpazila}
+                onChange={(e) => setShopUpazila(e.target.value as UpazilaId)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+              >
+                {UPAZILAS.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {lang === 'bn' ? u.nameBn : u.nameEn}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="tel"
+                value={shopPhone}
+                onChange={(e) => setShopPhone(e.target.value)}
+                placeholder={t(lang, 'ফোন নম্বর', 'Phone')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopAddress}
+                onChange={(e) => setShopAddress(e.target.value)}
+                placeholder={t(lang, 'ঠিকানা / বাজার', 'Address')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <select
+                value={shopStatus}
+                onChange={(e) => setShopStatus(e.target.value as EntityStatus)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+              >
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              value={shopDesc}
+              onChange={(e) => setShopDesc(e.target.value)}
+              placeholder={t(lang, 'সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)', 'Short description (optional)')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={savingShop}
+              className="rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-5 py-2 text-xs font-bold"
+            >
+              {savingShop
+                ? '...'
+                : editingShop
+                ? t(lang, 'সেলার আপডেট করুন', 'Save Seller Changes')
+                : t(lang, 'সেলার যোগ করুন', 'Create Seller')}
+            </button>
+          </form>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {shops.map((shop) => {
+              const count = products.filter((p) => p.shopId === shop.id).length;
+              const upz = UPAZILA_MAP[shop.upazila];
+              const statusStyle =
+                shop.status === 'approved'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : shop.status === 'suspended'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200';
+
+              return (
+                <div key={shop.id} className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-[#0F172A] truncate">
+                        {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {upz ? (lang === 'bn' ? upz.nameBn : upz.nameEn) : shop.upazila} · <strong className="tabular-nums">{count} {t(lang, 'পণ্য', 'products')}</strong>
+                      </p>
+                      {shop.phone && <p className="text-[11px] text-slate-500 mt-0.5">{shop.phone}</p>}
+                    </div>
+                    <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase shrink-0 ${statusStyle}`}>
+                      {shop.status}
+                    </span>
                   </div>
-                  <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase shrink-0 ${statusStyle}`}>
-                    {shop.status}
-                  </span>
-                </div>
 
-                <div className="mt-auto flex flex-wrap gap-2">
-                  {shop.status !== 'approved' && (
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5">
+                    {shop.status !== 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateShopStatus(shop, 'approved')}
+                        className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        Approve
+                      </button>
+                    )}
+                    {shop.status !== 'suspended' && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateShopStatus(shop, 'suspended')}
+                        className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        Suspend
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onUpdateShopStatus(shop, 'approved')}
-                      className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+                      onClick={() => startEditSeller(shop)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 hover:border-[#F85606] hover:text-[#F85606] px-2.5 py-1.5 text-[11px] font-bold"
                     >
-                      Approve
+                      <Pencil className="h-3 w-3" />
+                      {t(lang, 'এডিট', 'Edit')}
                     </button>
-                  )}
-                  {shop.status !== 'suspended' && (
+                    {confirmDeleteShopId === shop.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteShop(shop);
+                            setConfirmDeleteShopId(null);
+                            if (editingShop?.id === shop.id) resetShopForm();
+                          }}
+                          className="rounded bg-rose-600 text-white px-2 py-1 text-[10px] font-bold"
+                        >
+                          {t(lang, 'মুছুন', 'Yes')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteShopId(null)}
+                          className="rounded border border-slate-300 px-1.5 py-1 text-[10px]"
+                        >
+                          {t(lang, 'না', 'No')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteShopId(shop.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 px-2 py-1.5 text-[11px] font-bold"
+                        aria-label="Delete seller"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onUpdateShopStatus(shop, 'suspended')}
-                      className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 text-xs font-bold"
+                      onClick={() => onJumpToAddProduct(shop.id)}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-2.5 py-1.5 text-[11px] font-bold"
                     >
-                      Suspend
+                      + পণ্য যোগ
                     </button>
-                  )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* PRODUCTS (ADD, EDIT, DELETE) */}
+      {tab === 'products' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl p-4 shadow-sm flex flex-wrap items-center gap-3 justify-between">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <input
+                type="search"
+                value={prodSearch}
+                onChange={(e) => setProdSearch(e.target.value)}
+                placeholder={t(lang, 'পণ্য বা সেলার খুঁজুন...', 'Search product or seller...')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none min-w-[180px] flex-1"
+              />
+              <select
+                value={prodFilterShop}
+                onChange={(e) => setProdFilterShop(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:border-[#F85606] focus:outline-none"
+              >
+                <option value="all">{t(lang, 'সকল সেলার', 'All Sellers')}</option>
+                {shops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {lang === 'bn' ? s.nameBn || s.name : s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={openNewProductModal}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-4 py-2 text-xs font-bold shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              {t(lang, 'নতুন পণ্য যোগ করুন', 'Add Product')}
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+            <table className="w-full text-xs text-left min-w-[680px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="p-3 font-bold">{t(lang, 'পণ্য', 'Product')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'সেলার', 'Seller')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'ক্যাটাগরি', 'Category')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'মূল্য', 'Price')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'স্টক', 'Stock')}</th>
+                  <th className="p-3 font-bold text-right">{t(lang, 'অ্যাকশন', 'Actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-500">
+                      {t(lang, 'কোনো পণ্য পাওয়া যায়নি।', 'No products found.')}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProducts.map((p) => {
+                    const cat = categories.find((c) => c.id === p.category);
+                    return (
+                      <tr key={p.id}>
+                        <td className="p-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-10 w-10 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+                              {p.imageUrl && (
+                                <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#0F172A] truncate max-w-[200px]">
+                                {lang === 'bn' ? p.nameBn || p.name : p.name}
+                              </p>
+                              {p.isFlashSale && (
+                                <span className="text-[10px] font-bold text-[#F85606]">Flash Sale</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-3 text-slate-600">{p.shopName}</td>
+                        <td className="p-3 text-slate-600">
+                          {cat ? (lang === 'bn' ? cat.nameBn : cat.nameEn) : p.category}
+                        </td>
+                        <td className="p-3 font-bold text-[#F85606] tabular-nums">{formatBDT(p.price)}</td>
+                        <td className="p-3 tabular-nums">{p.stock}</td>
+                        <td className="p-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditProductModal(p)}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 hover:border-[#F85606] hover:text-[#F85606] px-2.5 py-1 font-bold"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              {t(lang, 'এডিট', 'Edit')}
+                            </button>
+                            {confirmDeleteProdId === p.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await onDeleteProduct(p);
+                                    setConfirmDeleteProdId(null);
+                                  }}
+                                  className="rounded bg-rose-600 text-white px-2 py-1 text-[10px] font-bold"
+                                >
+                                  {t(lang, 'মুছুন', 'Yes')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteProdId(null)}
+                                  className="rounded border border-slate-300 px-1.5 py-1 text-[10px]"
+                                >
+                                  {t(lang, 'না', 'No')}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteProdId(p.id)}
+                                className="inline-flex items-center gap-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 px-2 py-1 font-bold"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* CATEGORIES (ADD, EDIT, DELETE) */}
+      {tab === 'categories' && (
+        <div className="grid lg:grid-cols-3 gap-5">
+          <form onSubmit={handleSaveCategory} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3 h-fit">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
+                {editingCat ? (
+                  <>
+                    <Pencil className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'ক্যাটাগরি এডিট করুন', 'Edit Category')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'নতুন ক্যাটাগরি যোগ করুন', 'Add New Category')}</span>
+                  </>
+                )}
+              </h2>
+              {editingCat && (
+                <button
+                  type="button"
+                  onClick={resetCatForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-rose-600"
+                >
+                  {t(lang, 'বাতিল', 'Cancel')}
+                </button>
+              )}
+            </div>
+
+            <input
+              type="text"
+              required
+              value={catNameBn}
+              onChange={(e) => setCatNameBn(e.target.value)}
+              placeholder={t(lang, 'বাংলা নাম * (যেমন: মোবাইল)', 'Bangla Name *')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <input
+              type="text"
+              required
+              value={catNameEn}
+              onChange={(e) => setCatNameEn(e.target.value)}
+              placeholder={t(lang, 'ইংরেজি নাম * (যেমন: Mobiles)', 'English Name *')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                disabled={!!editingCat}
+                value={catSlug}
+                onChange={(e) => setCatSlug(e.target.value)}
+                placeholder={t(lang, 'আইডি/স্লাগ (ঐচ্ছিক)', 'Slug ID (optional)')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none disabled:bg-slate-100"
+              />
+              <input
+                type="number"
+                min="0"
+                value={catOrder}
+                onChange={(e) => setCatOrder(e.target.value)}
+                placeholder={t(lang, 'ক্রম (Sort Order)', 'Order')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <input
+                ref={catGalRef}
+                type="file"
+                accept="image/*"
+                onChange={handleCatPhoto}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => catGalRef.current?.click()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 py-2 text-xs font-bold text-[#0F172A]"
+              >
+                <ImageIcon className="h-4 w-4 text-[#F85606]" />
+                {t(lang, 'ক্যাটাগরির ছবি আপলোড করুন', 'Upload Category Image')}
+              </button>
+              <input
+                type="url"
+                value={catImage.startsWith('data:') ? '' : catImage}
+                onChange={(e) => setCatImage(e.target.value)}
+                placeholder={t(lang, 'অথবা ছবির লিংক (URL) দিন', 'Or paste image URL')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-1">
+                {DEMO_IMAGE_PRESETS.slice(0, 4).map((preset) => (
+                  <button
+                    key={preset.url}
+                    type="button"
+                    onClick={() => setCatImage(preset.url)}
+                    className="text-[10px] font-semibold bg-slate-100 hover:bg-orange-50 px-2 py-0.5 rounded border border-slate-200"
+                  >
+                    {lang === 'bn' ? preset.labelBn : preset.labelEn}
+                  </button>
+                ))}
+              </div>
+              {catImage && (
+                <div className="flex items-center gap-2 pt-1">
+                  <img src={catImage} alt="Preview" className="h-12 w-12 rounded-lg object-cover border" />
                   <button
                     type="button"
-                    onClick={() => onJumpToAddProduct(shop.id)}
-                    className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-3 py-1.5 text-xs font-bold"
+                    onClick={() => setCatImage('')}
+                    className="text-xs text-rose-600 hover:underline"
                   >
-                    + পণ্য যোগ
+                    {t(lang, 'ছবি সরান', 'Remove')}
                   </button>
                 </div>
-              </div>
-            );
-          })}
+              )}
+            </div>
+
+            {catErr && (
+              <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                {catErr}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingCat}
+              className="w-full rounded-lg bg-[#F85606] hover:bg-[#D04100] disabled:opacity-60 text-white py-2.5 text-sm font-bold"
+            >
+              {savingCat
+                ? '...'
+                : editingCat
+                ? t(lang, 'ক্যাটাগরি আপডেট করুন', 'Save Changes')
+                : t(lang, 'ক্যাটাগরি যোগ করুন', 'Add Category')}
+            </button>
+          </form>
+
+          <div className="lg:col-span-2 grid sm:grid-cols-2 gap-3 h-fit">
+            {categories.map((cat) => {
+              const pCount = products.filter((p) => p.category === cat.id).length;
+              return (
+                <div
+                  key={cat.id}
+                  className="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 flex items-center gap-3"
+                >
+                  <div className="h-14 w-14 rounded-lg bg-slate-100 overflow-hidden shrink-0">
+                    {cat.imageUrl ? (
+                      <img src={cat.imageUrl} alt={cat.nameEn} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-400">
+                        <FolderTree className="h-5 w-5" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-bold text-[#0F172A] truncate">{cat.nameBn}</h3>
+                    <p className="text-xs text-slate-500 truncate">{cat.nameEn}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5 font-mono truncate">
+                      {cat.id} · {pCount} {t(lang, 'পণ্য', 'items')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditCat(cat)}
+                      className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 hover:border-[#F85606] hover:text-[#F85606] px-2 py-1 text-[11px] font-bold"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      {t(lang, 'এডিট', 'Edit')}
+                    </button>
+                    {confirmDeleteCatId === cat.id ? (
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteCategory(cat);
+                            setConfirmDeleteCatId(null);
+                            if (editingCat?.id === cat.id) resetCatForm();
+                          }}
+                          className="rounded bg-rose-600 text-white px-2 py-1 text-[10px] font-bold"
+                        >
+                          {t(lang, 'হ্যাঁ', 'Yes')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCatId(null)}
+                          className="rounded border border-slate-300 px-1.5 py-1 text-[10px]"
+                        >
+                          {t(lang, 'না', 'No')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCatId(cat.id)}
+                        className="inline-flex items-center justify-center gap-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 px-2 py-1 text-[11px] font-bold"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {t(lang, 'ডিলিট', 'Delete')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -411,7 +1228,7 @@ export const AdminDashboardView: React.FC<Props> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => {
-                const isRootAdmin = u.email === SUPER_ADMIN_EMAIL;
+                const isRootAdmin = u.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
                 return (
                   <tr key={u.uid}>
                     <td className="p-3 font-semibold text-[#0F172A]">{u.displayName}</td>
@@ -660,6 +1477,169 @@ export const AdminDashboardView: React.FC<Props> = ({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* PRODUCT ADD / EDIT MODAL */}
+      {prodModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <form
+            onSubmit={handleSaveProductModal}
+            className="w-full max-w-lg bg-white rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-[#0F172A] text-white">
+              <h3 className="text-sm font-bold">
+                {editingProduct
+                  ? t(lang, 'পণ্য এডিট করুন', 'Edit Product')
+                  : t(lang, 'নতুন পণ্য যোগ করুন', 'Add Product')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProdModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-3">
+              <select
+                required
+                value={prodShopId}
+                onChange={(e) => setProdShopId(e.target.value)}
+                className="w-full rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-sm font-semibold focus:border-[#F85606] focus:outline-none"
+              >
+                <option value="">{t(lang, '-- সেলার নির্বাচন করুন --', '-- Select Seller --')}</option>
+                {shops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {lang === 'bn' ? s.nameBn || s.name : s.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  placeholder={t(lang, 'পণ্যের নাম (EN) *', 'Name (EN) *')}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={prodNameBn}
+                  onChange={(e) => setProdNameBn(e.target.value)}
+                  placeholder={t(lang, 'পণ্যের বাংলা নাম', 'Name (BN)')}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+                <select
+                  value={prodCat}
+                  onChange={(e) => setProdCat(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'bn' ? c.nameBn : c.nameEn}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={prodStock}
+                  onChange={(e) => setProdStock(e.target.value)}
+                  placeholder={t(lang, 'স্টক *', 'Stock *')}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={prodPrice}
+                  onChange={(e) => setProdPrice(e.target.value)}
+                  placeholder={t(lang, 'মূল্য (৳) *', 'Price (৳) *')}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  value={prodOrigPrice}
+                  onChange={(e) => setProdOrigPrice(e.target.value)}
+                  placeholder={t(lang, 'পূর্বমূল্য (৳)', 'Original Price')}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </div>
+
+              <textarea
+                rows={2}
+                value={prodDesc}
+                onChange={(e) => setProdDesc(e.target.value)}
+                placeholder={t(lang, 'বিবরণ', 'Description')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <input ref={prodCamRef} type="file" accept="image/*" capture="environment" onChange={handleProductPhoto} className="hidden" />
+                <input ref={prodGalRef} type="file" accept="image/*" onChange={handleProductPhoto} className="hidden" />
+                <button
+                  type="button"
+                  onClick={() => prodCamRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] text-white py-2 text-xs font-bold"
+                >
+                  <Camera className="h-3.5 w-3.5 text-[#F85606]" />
+                  ক্যামেরা দিয়ে তুলুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => prodGalRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-100 border border-slate-300 py-2 text-xs font-bold"
+                >
+                  <ImageIcon className="h-3.5 w-3.5 text-[#F85606]" />
+                  গ্যালারি থেকে নিন
+                </button>
+              </div>
+              <input
+                type="url"
+                value={prodImg.startsWith('data:') ? '' : prodImg}
+                onChange={(e) => setProdImg(e.target.value)}
+                placeholder={t(lang, 'অথবা ছবির লিংক (URL)', 'Or image URL')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              {prodImg && (
+                <img src={prodImg} alt="Preview" className="h-14 w-14 rounded-lg object-cover border" />
+              )}
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prodFlash}
+                  onChange={(e) => setProdFlash(e.target.checked)}
+                />
+                {t(lang, 'ফ্ল্যাশ সেলে দেখান', 'Feature in Flash Sale')}
+              </label>
+
+              {prodErr && <p className="text-xs font-semibold text-rose-700">{prodErr}</p>}
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setProdModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold"
+              >
+                {t(lang, 'বাতিল', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={savingProd}
+                className="rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-5 py-2 text-xs font-bold"
+              >
+                {savingProd ? '...' : t(lang, 'সংরক্ষণ করুন', 'Save Product')}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

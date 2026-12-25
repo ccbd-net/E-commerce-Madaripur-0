@@ -6,14 +6,18 @@ import {
   MapPin,
   Navigation,
   Package,
+  Pencil,
   Plus,
   Store,
   Trash2,
+  X,
 } from 'lucide-react';
-import { CATEGORIES, DEMO_IMAGE_PRESETS, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
+import { DEMO_IMAGE_PRESETS, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
 import { formatBDT, getGoogleMapsDirectionsUrl, STATUS_LABELS, t } from '../lib/i18n';
 import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
+  CategoryInfo,
+  EntityStatus,
   Language,
   OrderStatus,
   Product,
@@ -27,6 +31,7 @@ import { DeliveryMapModal, MadaripurLocationPicker } from './MapsComponents';
 interface Props {
   lang: Language;
   user: UserProfile | null;
+  categories: CategoryInfo[];
   shops: Shop[];
   products: Product[];
   sellerOrders: SellerOrder[];
@@ -38,7 +43,22 @@ interface Props {
     address: string;
     phone: string;
     description: string;
+    logoUrl?: string;
   }) => Promise<Shop>;
+  onUpdateShop: (
+    shop: Shop,
+    updates: {
+      name: string;
+      nameBn: string;
+      upazila: UpazilaId;
+      address: string;
+      phone: string;
+      description: string;
+      logoUrl?: string;
+      status?: EntityStatus;
+    }
+  ) => Promise<void>;
+  onDeleteShop: (shop: Shop) => Promise<void>;
   onSaveShopLocation: (shopId: string, lat: number, lng: number) => Promise<void>;
   onAddProduct: (data: {
     shopId: string;
@@ -52,20 +72,40 @@ interface Props {
     description: string;
     imageUrl: string;
   }) => Promise<void>;
-  onDeleteProduct: (productId: string) => Promise<void>;
+  onUpdateProduct: (
+    product: Product,
+    data: {
+      shopId: string;
+      name: string;
+      nameBn: string;
+      category: string;
+      price: number;
+      originalPrice: number;
+      stock: number;
+      isFlashSale: boolean;
+      description: string;
+      imageUrl: string;
+      status?: EntityStatus;
+    }
+  ) => Promise<void>;
+  onDeleteProduct: (product: Product) => Promise<void>;
   onUpdateSellerOrderStatus: (sellerOrder: SellerOrder, status: OrderStatus) => Promise<void>;
 }
 
 export const SellerPanelView: React.FC<Props> = ({
   lang,
   user,
+  categories,
   shops,
   products,
   sellerOrders,
   initialShopId,
   onCreateShop,
+  onUpdateShop,
+  onDeleteShop,
   onSaveShopLocation,
   onAddProduct,
+  onUpdateProduct,
   onDeleteProduct,
   onUpdateSellerOrderStatus,
 }) => {
@@ -73,6 +113,8 @@ export const SellerPanelView: React.FC<Props> = ({
   const availableShops = isAdmin
     ? shops
     : shops.filter((s) => s.ownerUid === user?.uid);
+
+  const defaultCatId = categories[0]?.id || 'fashion';
 
   // Strict shop selection — NEVER silently fall back to shops[0] when adding a product
   const [selectedShopId, setSelectedShopId] = useState<string>(initialShopId || '');
@@ -86,10 +128,11 @@ export const SellerPanelView: React.FC<Props> = ({
 
   const selectedShop = availableShops.find((s) => s.id === selectedShopId) || null;
 
-  // Product Form State
+  // Product Form State (supports both Add and Edit)
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [prodName, setProdName] = useState('');
   const [prodNameBn, setProdNameBn] = useState('');
-  const [prodCat, setProdCat] = useState('fashion');
+  const [prodCat, setProdCat] = useState(defaultCatId);
   const [prodPrice, setProdPrice] = useState('');
   const [prodOrigPrice, setProdOrigPrice] = useState('');
   const [prodStock, setProdStock] = useState('10');
@@ -100,10 +143,13 @@ export const SellerPanelView: React.FC<Props> = ({
   const [savingProd, setSavingProd] = useState(false);
   const [prodNotice, setProdNotice] = useState('');
   const [prodError, setProdError] = useState('');
+  const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
 
   // Two SEPARATE file inputs: Rear camera + Gallery
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const shopLogoInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // New Shop Request Form State (when user has no shop yet)
   const [shopName, setShopName] = useState('');
@@ -113,6 +159,18 @@ export const SellerPanelView: React.FC<Props> = ({
   const [shopPhone, setShopPhone] = useState('');
   const [shopDesc, setShopDesc] = useState('');
   const [creatingShop, setCreatingShop] = useState(false);
+
+  // Edit Selected Shop State
+  const [editingShop, setEditingShop] = useState(false);
+  const [editShopName, setEditShopName] = useState('');
+  const [editShopNameBn, setEditShopNameBn] = useState('');
+  const [editShopUpazila, setEditShopUpazila] = useState<UpazilaId>('sadar');
+  const [editShopAddress, setEditShopAddress] = useState('');
+  const [editShopPhone, setEditShopPhone] = useState('');
+  const [editShopDesc, setEditShopDesc] = useState('');
+  const [editShopLogo, setEditShopLogo] = useState('');
+  const [savingShop, setSavingShop] = useState(false);
+  const [confirmDeleteShop, setConfirmDeleteShop] = useState(false);
 
   // Shop GPS Pin State
   const [pinLat, setPinLat] = useState<number | null>(selectedShop?.lat ?? null);
@@ -127,7 +185,60 @@ export const SellerPanelView: React.FC<Props> = ({
     setPinLat(selectedShop?.lat ?? null);
     setPinLng(selectedShop?.lng ?? null);
     setPinNotice('');
+    setEditingShop(false);
+    setConfirmDeleteShop(false);
   }, [selectedShop?.id, selectedShop?.lat, selectedShop?.lng]);
+
+  useEffect(() => {
+    if (!categories.some((c) => c.id === prodCat) && categories.length > 0) {
+      setProdCat(categories[0].id);
+    }
+  }, [categories, prodCat]);
+
+  const resetProductForm = () => {
+    setEditingProduct(null);
+    setProdName('');
+    setProdNameBn('');
+    setProdCat(defaultCatId);
+    setProdPrice('');
+    setProdOrigPrice('');
+    setProdStock('10');
+    setProdDesc('');
+    setProdImg('');
+    setImgMeta('');
+    setProdFlash(false);
+    setProdError('');
+  };
+
+  const startEditProduct = (p: Product) => {
+    setEditingProduct(p);
+    setSelectedShopId(p.shopId);
+    setProdName(p.name);
+    setProdNameBn(p.nameBn || '');
+    setProdCat(p.category || defaultCatId);
+    setProdPrice(String(p.price));
+    setProdOrigPrice(p.originalPrice ? String(p.originalPrice) : '');
+    setProdStock(String(p.stock));
+    setProdFlash(!!p.isFlashSale);
+    setProdDesc(p.description || '');
+    setProdImg(p.imageUrl || '');
+    setImgMeta('');
+    setProdNotice('');
+    setProdError('');
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const startEditShop = () => {
+    if (!selectedShop) return;
+    setEditShopName(selectedShop.name);
+    setEditShopNameBn(selectedShop.nameBn || '');
+    setEditShopUpazila(selectedShop.upazila);
+    setEditShopAddress(selectedShop.address || '');
+    setEditShopPhone(selectedShop.phone || '');
+    setEditShopDesc(selectedShop.description || '');
+    setEditShopLogo(selectedShop.logoUrl || '');
+    setEditingShop(true);
+  };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -149,6 +260,18 @@ export const SellerPanelView: React.FC<Props> = ({
     }
   };
 
+  const handleShopLogoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { dataUrl } = await compressImageToDataUrl(file, 360);
+      setEditShopLogo(dataUrl);
+    } catch {
+      // ignore invalid file
+    }
+  };
+
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setProdError('');
@@ -157,8 +280,8 @@ export const SellerPanelView: React.FC<Props> = ({
       setProdError(
         t(
           lang,
-          'অনুগ্রহ করে প্রথমে ড্রপডাউন থেকে একটি দোকান নির্বাচন করুন!',
-          'Please strictly choose a shop from the dropdown before adding a product.'
+          'অনুগ্রহ করে প্রথমে ড্রপডাউন থেকে একটি সেলার নির্বাচন করুন!',
+          'Please strictly choose a seller from the dropdown before saving a product.'
         )
       );
       return;
@@ -174,37 +297,81 @@ export const SellerPanelView: React.FC<Props> = ({
     }
     setSavingProd(true);
     try {
-      await onAddProduct({
-        shopId: selectedShopId,
-        name: prodName.trim(),
-        nameBn: prodNameBn.trim() || prodName.trim(),
-        category: prodCat,
-        price: priceNum,
-        originalPrice: Number(prodOrigPrice) || priceNum,
-        stock: Math.max(0, Number(prodStock) || 0),
-        isFlashSale: prodFlash,
-        description: prodDesc.trim(),
-        imageUrl: prodImg.trim() || DEMO_IMAGE_PRESETS[0].url,
-      });
-      setProdName('');
-      setProdNameBn('');
-      setProdPrice('');
-      setProdOrigPrice('');
-      setProdDesc('');
-      setProdImg('');
-      setImgMeta('');
-      setProdFlash(false);
-      setProdNotice(
-        t(
-          lang,
-          `"${selectedShop.nameBn || selectedShop.name}" দোকানে পণ্য সফলভাবে যুক্ত হয়েছে!`,
-          `Product successfully attached to "${selectedShop.name}"!`
-        )
-      );
+      if (editingProduct) {
+        await onUpdateProduct(editingProduct, {
+          shopId: selectedShopId,
+          name: prodName.trim(),
+          nameBn: prodNameBn.trim() || prodName.trim(),
+          category: prodCat,
+          price: priceNum,
+          originalPrice: Number(prodOrigPrice) || priceNum,
+          stock: Math.max(0, Number(prodStock) || 0),
+          isFlashSale: prodFlash,
+          description: prodDesc.trim(),
+          imageUrl: prodImg.trim() || editingProduct.imageUrl || DEMO_IMAGE_PRESETS[0].url,
+        });
+        setProdNotice(
+          t(lang, 'পণ্যের তথ্য সফলভাবে আপডেট হয়েছে!', 'Product updated successfully!')
+        );
+        resetProductForm();
+      } else {
+        await onAddProduct({
+          shopId: selectedShopId,
+          name: prodName.trim(),
+          nameBn: prodNameBn.trim() || prodName.trim(),
+          category: prodCat,
+          price: priceNum,
+          originalPrice: Number(prodOrigPrice) || priceNum,
+          stock: Math.max(0, Number(prodStock) || 0),
+          isFlashSale: prodFlash,
+          description: prodDesc.trim(),
+          imageUrl: prodImg.trim() || DEMO_IMAGE_PRESETS[0].url,
+        });
+        setProdNotice(
+          t(
+            lang,
+            `"${selectedShop.nameBn || selectedShop.name}" সেলারের অধীনে পণ্য যুক্ত হয়েছে!`,
+            `Product successfully attached to "${selectedShop.name}"!`
+          )
+        );
+        resetProductForm();
+      }
     } catch (err) {
       setProdError(err instanceof Error ? err.message : 'Failed to save product');
     } finally {
       setSavingProd(false);
+    }
+  };
+
+  const handleSaveShopEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedShop || !editShopName.trim()) return;
+    setSavingShop(true);
+    try {
+      await onUpdateShop(selectedShop, {
+        name: editShopName.trim(),
+        nameBn: editShopNameBn.trim() || editShopName.trim(),
+        upazila: editShopUpazila,
+        address: editShopAddress.trim(),
+        phone: editShopPhone.trim(),
+        description: editShopDesc.trim(),
+        logoUrl: editShopLogo,
+      });
+      setEditingShop(false);
+    } finally {
+      setSavingShop(false);
+    }
+  };
+
+  const handleConfirmDeleteShop = async () => {
+    if (!selectedShop) return;
+    setSavingShop(true);
+    try {
+      await onDeleteShop(selectedShop);
+      setSelectedShopId('');
+      setConfirmDeleteShop(false);
+    } finally {
+      setSavingShop(false);
     }
   };
 
@@ -214,7 +381,7 @@ export const SellerPanelView: React.FC<Props> = ({
     setPinNotice('');
     try {
       await onSaveShopLocation(selectedShopId, pinLat, pinLng);
-      setPinNotice(t(lang, 'দোকানের GPS লোকেশন সংরক্ষিত হয়েছে!', 'Shop GPS location saved!'));
+      setPinNotice(t(lang, 'সেলারের GPS লোকেশন সংরক্ষিত হয়েছে!', 'Seller GPS location saved!'));
     } catch {
       setPinNotice(t(lang, 'লোকেশন সেভ করতে সমস্যা হয়েছে।', 'Failed to save location.'));
     } finally {
@@ -272,7 +439,11 @@ export const SellerPanelView: React.FC<Props> = ({
             {t(lang, 'সেলার প্যানেল ব্যবহার করতে লগইন করুন', 'Sign in to access Seller Panel')}
           </h2>
           <p className="text-sm text-slate-600">
-            {t(lang, 'উপরের Google লগইন বাটনে ক্লিক করে আপনার দোকান তৈরি বা পরিচালনা করুন।', 'Use Google Sign-In in the header to open or manage your shop.')}
+            {t(
+              lang,
+              'উপরের Google লগইন বাটনে ক্লিক করে আপনার সেলার অ্যাকাউন্ট তৈরি বা পরিচালনা করুন।',
+              'Use Google Sign-In in the header to open or manage your seller account.'
+            )}
           </p>
         </div>
       </div>
@@ -291,8 +462,8 @@ export const SellerPanelView: React.FC<Props> = ({
           <p className="text-xs text-slate-300 mt-0.5">
             {t(
               lang,
-              'দোকান নির্বাচন করে নতুন পণ্য যুক্ত করুন, লোকেশন পিন করুন এবং অর্ডার পরিচালনা করুন।',
-              'Select a shop strictly before adding products, pin your GPS location, and manage incoming orders.'
+              'সেলার নির্বাচন করে পণ্য যোগ/এডিট/ডিলিট করুন, লোকেশন পিন করুন এবং অর্ডার পরিচালনা করুন।',
+              'Select a seller to add, edit, or remove products, pin GPS location, and manage incoming orders.'
             )}
           </p>
         </div>
@@ -302,7 +473,7 @@ export const SellerPanelView: React.FC<Props> = ({
       {availableShops.length === 0 && (
         <form onSubmit={handleCreateShopSubmit} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
           <h2 className="text-base font-bold text-[#0F172A]">
-            {t(lang, 'আপনার নতুন দোকান খুলুন', 'Open Your Shop on Madaripur Marketplace')}
+            {t(lang, 'সেলার হিসেবে নিবন্ধন করুন', 'Register Your Seller Account')}
           </h2>
           <div className="grid sm:grid-cols-2 gap-3">
             <input
@@ -310,14 +481,14 @@ export const SellerPanelView: React.FC<Props> = ({
               required
               value={shopName}
               onChange={(e) => setShopName(e.target.value)}
-              placeholder={t(lang, 'দোকানের নাম (ইংরেজি) *', 'Shop Name (English) *')}
+              placeholder={t(lang, 'সেলার / স্টোরের নাম (ইংরেজি) *', 'Seller / Store Name (English) *')}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
             />
             <input
               type="text"
               value={shopNameBn}
               onChange={(e) => setShopNameBn(e.target.value)}
-              placeholder={t(lang, 'দোকানের বাংলা নাম', 'Shop Name (Bangla)')}
+              placeholder={t(lang, 'সেলার / স্টোরের বাংলা নাম', 'Seller / Store Name (Bangla)')}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
             />
             <select
@@ -349,7 +520,7 @@ export const SellerPanelView: React.FC<Props> = ({
               rows={2}
               value={shopDesc}
               onChange={(e) => setShopDesc(e.target.value)}
-              placeholder={t(lang, 'দোকানের সংক্ষিপ্ত বিবরণ', 'Short shop description')}
+              placeholder={t(lang, 'সংক্ষিপ্ত বিবরণ', 'Short seller description')}
               className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
             />
           </div>
@@ -358,37 +529,75 @@ export const SellerPanelView: React.FC<Props> = ({
             disabled={creatingShop}
             className="rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-5 py-2.5 text-sm font-bold"
           >
-            {creatingShop ? '...' : t(lang, 'দোকানের আবেদন জমা দিন', 'Submit Shop Request')}
+            {creatingShop ? '...' : t(lang, 'সেলার আবেদন জমা দিন', 'Submit Seller Request')}
           </button>
         </form>
       )}
 
       {availableShops.length > 0 && (
         <div className="grid lg:grid-cols-2 gap-6">
-          {/* Add New Product Form */}
-          <form onSubmit={handleProductSubmit} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
-              <Plus className="h-4 w-4 text-[#F85606]" />
-              {t(lang, 'নতুন পণ্য যুক্ত করুন', 'Add New Product')}
-            </h2>
+          {/* Add / Edit Product Form */}
+          <form
+            ref={formRef}
+            onSubmit={handleProductSubmit}
+            className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
+                {editingProduct ? (
+                  <>
+                    <Pencil className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'পণ্য এডিট করুন', 'Edit Product')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 text-[#F85606]" />
+                    <span>{t(lang, 'নতুন পণ্য যুক্ত করুন', 'Add New Product')}</span>
+                  </>
+                )}
+              </h2>
+              {editingProduct && (
+                <button
+                  type="button"
+                  onClick={resetProductForm}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-rose-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t(lang, 'বাতিল', 'Cancel')}
+                </button>
+              )}
+            </div>
 
-            {/* Prominent Shop Selector Dropdown */}
+            {editingProduct && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+                {t(
+                  lang,
+                  `এডিট করছেন: "${editingProduct.nameBn || editingProduct.name}"`,
+                  `Editing: "${editingProduct.name}"`
+                )}
+              </div>
+            )}
+
+            {/* Prominent Seller Selector Dropdown */}
             <div className="rounded-lg bg-orange-50 border border-orange-200 p-3 space-y-1.5">
               <label className="block text-xs font-bold text-[#D04100]">
-                কোন দোকানে পণ্য যুক্ত করবেন? *
+                {t(lang, 'কোন সেলারের অধীনে পণ্য যুক্ত করবেন? *', 'Attach product to which seller? *')}
               </label>
               <select
                 required
                 value={selectedShopId}
                 onChange={(e) => setSelectedShopId(e.target.value)}
-                className="w-full rounded-lg border border-orange-300 bg-white px-3 py-2.5 text-sm font-semibold text-[#0F172A] focus:border-[#F85606] focus:outline-none"
+                disabled={!!editingProduct && !isAdmin}
+                className="w-full rounded-lg border border-orange-300 bg-white px-3 py-2.5 text-sm font-semibold text-[#0F172A] focus:border-[#F85606] focus:outline-none disabled:opacity-70"
               >
                 <option value="">
-                  {t(lang, '-- একটি দোকান নির্বাচন করুন --', '-- Select a shop strictly --')}
+                  {t(lang, '-- একটি সেলার নির্বাচন করুন --', '-- Select a seller strictly --')}
                 </option>
                 {availableShops.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {lang === 'bn' ? `${s.nameBn || s.name} (${UPAZILA_MAP[s.upazila]?.nameBn || s.upazila})` : `${s.name} (${s.upazila})`}
+                    {lang === 'bn'
+                      ? `${s.nameBn || s.name} (${UPAZILA_MAP[s.upazila]?.nameBn || s.upazila})`
+                      : `${s.name} (${s.upazila})`}
                   </option>
                 ))}
               </select>
@@ -415,7 +624,7 @@ export const SellerPanelView: React.FC<Props> = ({
                 onChange={(e) => setProdCat(e.target.value)}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
               >
-                {CATEGORIES.map((c) => (
+                {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {lang === 'bn' ? c.nameBn : c.nameEn}
                   </option>
@@ -570,29 +779,165 @@ export const SellerPanelView: React.FC<Props> = ({
               disabled={savingProd}
               className="w-full rounded-lg bg-[#F85606] hover:bg-[#D04100] disabled:opacity-60 text-white py-2.5 text-sm font-bold transition-colors"
             >
-              {savingProd ? '...' : t(lang, 'পণ্য প্রকাশ করুন', 'Publish Product')}
+              {savingProd
+                ? '...'
+                : editingProduct
+                ? t(lang, 'পরিবর্তন সংরক্ষণ করুন', 'Save Product Changes')
+                : t(lang, 'পণ্য প্রকাশ করুন', 'Publish Product')}
             </button>
           </form>
 
-          {/* Shop GPS Location Pin Card */}
+          {/* Right Column: Seller Info/Edit + GPS Location + Product List */}
           <div className="space-y-6">
+            {/* Selected Seller Edit / Delete / GPS Card */}
             <div className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
-              <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-[#F85606]" />
-                {t(lang, 'দোকানের সঠিক লোকেশন পিন করুন', 'Pin Shop GPS Location')}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-[#F85606]" />
+                  {t(lang, 'সেলার তথ্য ও GPS লোকেশন', 'Seller Info & GPS Location')}
+                </h2>
+                {selectedShop && !editingShop && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={startEditShop}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 hover:border-[#F85606] hover:text-[#F85606] px-2.5 py-1 text-xs font-bold"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      {t(lang, 'এডিট', 'Edit')}
+                    </button>
+                    {!confirmDeleteShop ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteShop(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 px-2.5 py-1 text-xs font-bold"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {t(lang, 'মুছুন', 'Delete')}
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={savingShop}
+                          onClick={handleConfirmDeleteShop}
+                          className="rounded bg-rose-600 text-white px-2 py-1 text-[11px] font-bold"
+                        >
+                          {t(lang, 'নিশ্চিত মুছুন', 'Confirm')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteShop(false)}
+                          className="rounded border border-slate-300 px-2 py-1 text-[11px]"
+                        >
+                          {t(lang, 'না', 'No')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {!selectedShop ? (
                 <p className="text-xs text-slate-500">
                   {t(
                     lang,
-                    'লোকেশন সেভ করতে বাম পাশের ড্রপডাউন থেকে একটি দোকান নির্বাচন করুন।',
-                    'Choose a shop from the dropdown to pin and save its Google Maps location.'
+                    'লোকেশন সেভ বা এডিট করতে বাম পাশের ড্রপডাউন থেকে একটি সেলার নির্বাচন করুন।',
+                    'Choose a seller from the dropdown to edit details or save GPS location.'
                   )}
                 </p>
+              ) : editingShop ? (
+                <form onSubmit={handleSaveShopEdit} className="space-y-2.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={editShopName}
+                      onChange={(e) => setEditShopName(e.target.value)}
+                      placeholder={t(lang, 'সেলার নাম (EN) *', 'Seller Name (EN) *')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={editShopNameBn}
+                      onChange={(e) => setEditShopNameBn(e.target.value)}
+                      placeholder={t(lang, 'সেলার বাংলা নাম', 'Seller Name (BN)')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                    <select
+                      value={editShopUpazila}
+                      onChange={(e) => setEditShopUpazila(e.target.value as UpazilaId)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    >
+                      {UPAZILAS.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {lang === 'bn' ? u.nameBn : u.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="tel"
+                      value={editShopPhone}
+                      onChange={(e) => setEditShopPhone(e.target.value)}
+                      placeholder={t(lang, 'ফোন নম্বর', 'Phone')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={editShopAddress}
+                    onChange={(e) => setEditShopAddress(e.target.value)}
+                    placeholder={t(lang, 'ঠিকানা / বাজার', 'Address')}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                  />
+                  <textarea
+                    rows={2}
+                    value={editShopDesc}
+                    onChange={(e) => setEditShopDesc(e.target.value)}
+                    placeholder={t(lang, 'বিবরণ', 'Description')}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={shopLogoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleShopLogoSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => shopLogoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold"
+                    >
+                      <ImageIcon className="h-3 w-3 text-[#F85606]" />
+                      {t(lang, 'লোগো বদলান', 'Change Logo')}
+                    </button>
+                    {editShopLogo && (
+                      <img src={editShopLogo} alt="Logo" className="h-8 w-8 rounded object-cover border" />
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingShop}
+                      className="rounded-lg bg-[#F85606] text-white px-4 py-1.5 text-xs font-bold"
+                    >
+                      {savingShop ? '...' : t(lang, 'সেভ করুন', 'Save')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingShop(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                    >
+                      {t(lang, 'বাতিল', 'Cancel')}
+                    </button>
+                  </div>
+                </form>
               ) : (
                 <>
                   <p className="text-xs text-slate-600">
-                    {t(lang, 'নির্বাচিত দোকান:', 'Selected shop:')}{' '}
+                    {t(lang, 'নির্বাচিত সেলার:', 'Selected seller:')}{' '}
                     <strong>{lang === 'bn' ? selectedShop.nameBn || selectedShop.name : selectedShop.name}</strong>
                   </p>
                   <MadaripurLocationPicker
@@ -610,7 +955,7 @@ export const SellerPanelView: React.FC<Props> = ({
                     disabled={savingPin || pinLat === null || pinLng === null}
                     className="w-full rounded-lg bg-[#0F172A] hover:bg-slate-800 disabled:bg-slate-300 text-white py-2.5 text-xs font-bold transition-colors"
                   >
-                    {savingPin ? '...' : t(lang, 'দোকানের লোকেশন সংরক্ষণ করুন', 'Save Shop Location')}
+                    {savingPin ? '...' : t(lang, 'সেলারের লোকেশন সংরক্ষণ করুন', 'Save Seller Location')}
                   </button>
                   {pinNotice && (
                     <p className="text-xs font-semibold text-emerald-700">{pinNotice}</p>
@@ -619,12 +964,12 @@ export const SellerPanelView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Product List filtered strictly by shop */}
+            {/* Product List filtered strictly by seller */}
             <div className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-1.5">
                   <Package className="h-4 w-4 text-[#F85606]" />
-                  {t(lang, 'পণ্য তালিকা', 'Shop Products')} ({displayedProducts.length})
+                  {t(lang, 'পণ্য তালিকা', 'Seller Products')} ({displayedProducts.length})
                 </h2>
                 {isAdmin && (
                   <button
@@ -633,20 +978,20 @@ export const SellerPanelView: React.FC<Props> = ({
                     className="text-xs font-semibold text-[#F85606] hover:underline"
                   >
                     {showAllProducts
-                      ? t(lang, 'শুধু নির্বাচিত দোকান দেখুন', 'Filter by selected shop')
-                      : t(lang, 'সকল দোকানের পণ্য দেখুন', 'View all shops')}
+                      ? t(lang, 'শুধু নির্বাচিত সেলার দেখুন', 'Filter by selected seller')
+                      : t(lang, 'সকল সেলারের পণ্য দেখুন', 'View all sellers')}
                   </button>
                 )}
               </div>
 
-              <div className="divide-y divide-slate-100 max-h-[360px] overflow-y-auto">
+              <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
                 {displayedProducts.length === 0 ? (
                   <p className="text-xs text-slate-500 py-6 text-center">
-                    {t(lang, 'এই দোকানে এখনো কোনো পণ্য নেই।', 'No products in this shop yet.')}
+                    {t(lang, 'এই সেলারের এখনো কোনো পণ্য নেই।', 'No products for this seller yet.')}
                   </p>
                 ) : (
                   displayedProducts.map((p) => (
-                    <div key={p.id} className="py-2.5 flex items-center gap-3">
+                    <div key={p.id} className="py-2.5 flex items-center gap-2.5">
                       <div className="h-11 w-11 rounded-lg bg-slate-100 overflow-hidden shrink-0">
                         {p.imageUrl && (
                           <img src={p.imageUrl} alt={p.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
@@ -660,14 +1005,49 @@ export const SellerPanelView: React.FC<Props> = ({
                           {p.shopName} · <strong className="text-[#F85606] tabular-nums">{formatBDT(p.price)}</strong> · {t(lang, 'স্টক', 'Stock')}: {p.stock}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteProduct(p.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 shrink-0"
-                        aria-label="Delete product"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(p)}
+                          className="p-1.5 rounded text-slate-500 hover:bg-orange-50 hover:text-[#F85606]"
+                          title={t(lang, 'এডিট', 'Edit')}
+                          aria-label="Edit product"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        {confirmDeleteProdId === p.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onDeleteProduct(p);
+                                setConfirmDeleteProdId(null);
+                                if (editingProduct?.id === p.id) resetProductForm();
+                              }}
+                              className="rounded bg-rose-600 text-white px-2 py-1 text-[10px] font-bold"
+                            >
+                              {t(lang, 'মুছুন', 'Yes')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteProdId(null)}
+                              className="rounded border border-slate-300 px-1.5 py-1 text-[10px]"
+                            >
+                              {t(lang, 'না', 'No')}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteProdId(p.id)}
+                            className="p-1.5 rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title={t(lang, 'মুছুন', 'Delete')}
+                            aria-label="Delete product"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}

@@ -85,7 +85,7 @@ export const CashMemoModal: React.FC<Props> = ({ lang, order, onClose }) => {
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-300 text-slate-600 text-left">
-                  <th className="py-2 pr-2 font-bold">{t(lang, 'পণ্য ও দোকান', 'Item & Shop')}</th>
+                  <th className="py-2 pr-2 font-bold">{t(lang, 'পণ্য ও সেলার', 'Item & Seller')}</th>
                   <th className="py-2 px-2 text-center font-bold">{t(lang, 'পরিমাণ', 'Qty')}</th>
                   <th className="py-2 px-2 text-right font-bold">{t(lang, 'দর', 'Unit')}</th>
                   <th className="py-2 pl-2 text-right font-bold">{t(lang, 'মোট', 'Total')}</th>

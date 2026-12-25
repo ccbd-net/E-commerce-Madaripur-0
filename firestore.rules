@@ -186,6 +186,19 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'nameBn', 'nameEn', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nameBn', 'nameEn', 'imageUrl', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.nameBn, 1, 100)
+        && isValidString(data.nameEn, 1, 100)
+        && isOptionalString(data, 'imageUrl', 150000)
+        && isOptionalNumberRange(data, 'sortOrder', 0, 10000)
+        && isValidStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---- Test Connection ----
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -251,7 +264,26 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'description', 'upazila', 'address', 'phone', 'logoUrl', 'coverUrl', 'lat', 'lng', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(shopId) && isAdmin();
+      allow delete: if isValidId(shopId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+    }
+
+    // ---- Categories (Public read, Admin-only write) ----
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId)
+        && isAdmin()
+        && isValidCategory(incoming())
+        && incoming().id == categoryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isAdmin()
+        && isValidCategory(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isAdmin();
     }
 
     // ---- Products ----

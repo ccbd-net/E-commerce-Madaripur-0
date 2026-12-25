@@ -9,9 +9,9 @@ import {
   Truck,
   UserCheck,
 } from 'lucide-react';
-import { CATEGORIES, UPAZILAS } from '../lib/constants';
+import { UPAZILAS } from '../lib/constants';
 import { formatBDT, t } from '../lib/i18n';
-import { ActiveView, Language, UpazilaId, UserProfile } from '../lib/types';
+import { ActiveView, CategoryInfo, Language, UpazilaId, UserProfile } from '../lib/types';
 import { BrandLogo } from './BrandLogo';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -21,6 +21,7 @@ interface Props {
   onToggleLang: () => void;
   search: string;
   onSearchChange: (val: string) => void;
+  categories: CategoryInfo[];
   category: string;
   onCategoryChange: (cat: string) => void;
   upazila: UpazilaId;
@@ -41,6 +42,7 @@ export const Header: React.FC<Props> = ({
   onToggleLang,
   search,
   onSearchChange,
+  categories,
   category,
   onCategoryChange,
   upazila,
@@ -146,7 +148,7 @@ export const Header: React.FC<Props> = ({
             aria-label="Filter category"
           >
             <option value="all">{t(lang, 'সব ক্যাটাগরি', 'All')}</option>
-            {CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {lang === 'bn' ? c.nameBn : c.nameEn}
               </option>
@@ -158,8 +160,8 @@ export const Header: React.FC<Props> = ({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={t(
               lang,
-              'মাদারীপুরে পণ্য বা দোকান খুঁজুন...',
-              'Search products or local shops...'
+              'মাদারীপুরে পণ্য বা সেলার খুঁজুন...',
+              'Search products or local sellers...'
             )}
             className="flex-1 min-w-0 px-3 py-2 text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
           />

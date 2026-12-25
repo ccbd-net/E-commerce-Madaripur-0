@@ -38,12 +38,12 @@ export const DEMO_IMAGE_PRESETS = [
 ];
 
 export const CATEGORIES: CategoryInfo[] = [
-  { id: 'fashion', nameBn: 'ফ্যাশন ও শাড়ি', nameEn: 'Fashion & Sarees', imageUrl: IMG_SAREE },
-  { id: 'grocery', nameBn: 'খাঁটি খাবার ও গুড়', nameEn: 'Fresh Food & Gur', imageUrl: IMG_GUR },
-  { id: 'electronics', nameBn: 'ইলেকট্রনিক্স', nameEn: 'Electronics', imageUrl: IMG_EARBUDS },
-  { id: 'home', nameBn: 'হোম ও পাটশিল্প', nameEn: 'Home & Jute Craft', imageUrl: IMG_JUTE },
-  { id: 'beauty', nameBn: 'স্কিনকেয়ার ও বিউটি', nameEn: 'Beauty & Care', imageUrl: IMG_SKINCARE },
-  { id: 'gifts', nameBn: 'উপহার ও লাইফস্টাইল', nameEn: 'Gifts & Lifestyle', imageUrl: IMG_HERO },
+  { id: 'fashion', nameBn: 'ফ্যাশন ও শাড়ি', nameEn: 'Fashion & Sarees', imageUrl: IMG_SAREE, sortOrder: 1, status: 'approved', isDefault: true },
+  { id: 'grocery', nameBn: 'খাঁটি খাবার ও গুড়', nameEn: 'Fresh Food & Gur', imageUrl: IMG_GUR, sortOrder: 2, status: 'approved', isDefault: true },
+  { id: 'electronics', nameBn: 'ইলেকট্রনিক্স', nameEn: 'Electronics', imageUrl: IMG_EARBUDS, sortOrder: 3, status: 'approved', isDefault: true },
+  { id: 'home', nameBn: 'হোম ও পাটশিল্প', nameEn: 'Home & Jute Craft', imageUrl: IMG_JUTE, sortOrder: 4, status: 'approved', isDefault: true },
+  { id: 'beauty', nameBn: 'স্কিনকেয়ার ও বিউটি', nameEn: 'Beauty & Care', imageUrl: IMG_SKINCARE, sortOrder: 5, status: 'approved', isDefault: true },
+  { id: 'gifts', nameBn: 'উপহার ও লাইফস্টাইল', nameEn: 'Gifts & Lifestyle', imageUrl: IMG_HERO, sortOrder: 6, status: 'approved', isDefault: true },
 ];
 
 export const ORDER_STEPS: OrderStatus[] = [
@@ -257,8 +257,8 @@ export const DEFAULT_PRODUCTS: Product[] = [
 export const HERO_SLIDES = [
   {
     id: 'slide-1',
-    titleBn: 'মাদারীপুরের সেরা দোকান, এখন এক ঠিকানায়',
-    titleEn: 'Madaripur’s Finest Local Shops, All in One Place',
+    titleBn: 'মাদারীপুরের সেরা সেলার, এখন এক ঠিকানায়',
+    titleEn: 'Madaripur’s Finest Local Sellers, All in One Place',
     subtitleBn: 'সদর ৳40, শিবচর/রাজৈর/কালকিনি ৳60 ও ডাসার ৳70 দ্রুত হোম ডেলিভারি।',
     subtitleEn: 'Fast doorstep delivery across all 5 Upazilas starting at ৳40.',
     ctaBn: 'এখনই কিনুন',
