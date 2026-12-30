@@ -4,7 +4,6 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocs,
   limit,
   onSnapshot,
   query,
@@ -217,26 +216,41 @@ export default function App() {
     }
   }, []);
 
-  // Test Firestore connection on mount + load public catalog
+  // Test Firestore connection on mount + live real-time public catalog sync across all phones
   useEffect(() => {
     testConnection();
-    const loadCatalog = async () => {
-      try {
-        const [sSnap, pSnap, cSnap] = await Promise.all([
-          getDocs(query(collection(db, 'shops'), limit(100))),
-          getDocs(query(collection(db, 'products'), limit(150))),
-          getDocs(query(collection(db, 'categories'), limit(80))),
-        ]);
-        setRemoteShops(sSnap.docs.map((d) => ({ ...(d.data() as Shop), id: d.id })));
-        setRemoteProducts(pSnap.docs.map((d) => ({ ...(d.data() as Product), id: d.id })));
-        setRemoteCategories(
-          cSnap.docs.map((d) => ({ ...(d.data() as CategoryInfo), id: d.id }))
-        );
-      } catch (err) {
-        console.warn('Public catalog read fallback to curated defaults:', err);
+
+    const unsubShops = onSnapshot(
+      query(collection(db, 'shops'), limit(100)),
+      (snap) => {
+        setRemoteShops(snap.docs.map((d) => ({ ...(d.data() as Shop), id: d.id })));
+      },
+      (err) => {
+        console.warn('Shops live listener fallback to curated defaults:', err.message);
       }
-    };
-    loadCatalog();
+    );
+
+    const unsubProducts = onSnapshot(
+      query(collection(db, 'products'), limit(150)),
+      (snap) => {
+        setRemoteProducts(snap.docs.map((d) => ({ ...(d.data() as Product), id: d.id })));
+      },
+      (err) => {
+        console.warn('Products live listener fallback to curated defaults:', err.message);
+      }
+    );
+
+    const unsubCategories = onSnapshot(
+      query(collection(db, 'categories'), limit(80)),
+      (snap) => {
+        setRemoteCategories(
+          snap.docs.map((d) => ({ ...(d.data() as CategoryInfo), id: d.id }))
+        );
+      },
+      (err) => {
+        console.warn('Categories live listener fallback to curated defaults:', err.message);
+      }
+    );
 
     // Live public listener for platform settings (payment numbers, dynamic plan pricing, QR URL)
     const unsubSettings = onSnapshot(
@@ -258,6 +272,9 @@ export default function App() {
     );
 
     return () => {
+      unsubShops();
+      unsubProducts();
+      unsubCategories();
       unsubSettings();
     };
   }, []);

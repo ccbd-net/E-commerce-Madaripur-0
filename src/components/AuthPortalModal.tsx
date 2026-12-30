@@ -540,6 +540,18 @@ export const AuthPortalModal: React.FC<Props> = ({
 
   const publicAppOrigin = resolvePublicAppOrigin();
   const installUrl = publicAppOrigin ? `${publicAppOrigin}/?install=1` : '';
+  const isAndroid =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+
+  const getOpenInChromeHref = (targetUrl: string): string => {
+    if (!targetUrl) return '';
+    if (isAndroid && !isInIframe && targetUrl.startsWith('https://')) {
+      const stripped = targetUrl.replace(/^https:\/\//i, '');
+      return `intent://${stripped}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(targetUrl)};end`;
+    }
+    return targetUrl;
+  };
+  const chromeHref = getOpenInChromeHref(installUrl);
 
   useEffect(() => {
     setTab(initialTab);
@@ -789,26 +801,39 @@ export const AuthPortalModal: React.FC<Props> = ({
                 </button>
               )}
               {(authError.includes('auth/internal-error') || authError.includes('Chrome')) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(window.location.href);
-                      setHostCopied(true);
-                      setTimeout(() => setHostCopied(false), 2000);
-                    } catch {
-                      // ignore clipboard error
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-rose-300 px-2.5 py-1.5 text-[11px] font-bold text-rose-900 hover:bg-rose-100"
-                >
-                  <Copy className="h-3 w-3" />
-                  <span>
-                    {hostCopied
-                      ? t(lang, 'লিংক কপি হয়েছে!', 'Link copied!')
-                      : t(lang, 'লিংক কপি করে Chrome-এ খুলুন', 'Copy link to open in Chrome')}
-                  </span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {chromeHref && (
+                    <a
+                      href={chromeHref}
+                      target={isAndroid && !isInIframe ? undefined : '_blank'}
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>{t(lang, 'Chrome-এ খুলুন', 'Open in Chrome')}</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(installUrl || window.location.href);
+                        setHostCopied(true);
+                        setTimeout(() => setHostCopied(false), 2000);
+                      } catch {
+                        // ignore clipboard error
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-rose-300 px-2.5 py-1.5 text-[11px] font-bold text-rose-900 hover:bg-rose-100"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>
+                      {hostCopied
+                        ? t(lang, 'লিংক কপি হয়েছে!', 'Link copied!')
+                        : t(lang, 'লিংক কপি করুন', 'Copy link')}
+                    </span>
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1225,21 +1250,25 @@ export const AuthPortalModal: React.FC<Props> = ({
               )}
 
               {isInAppBrowser && !isInstalled && (
-                <div className="rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] text-amber-900 text-left space-y-1.5">
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-[11px] text-amber-900 text-left space-y-2">
                   <p className="font-bold">
                     {t(
                       lang,
-                      'সতর্কতা: আপনি ইন-অ্যাপ ব্রাউজারে আছেন।',
-                      'Note: You are inside an in-app browser.'
+                      'আপনি ইন-অ্যাপ ব্রাউজারে আছেন। সরাসরি ইনস্টল ও Gmail লগইনের জন্য Chrome-এ খুলুন:',
+                      'You are inside an in-app browser. Open in Chrome for 1-tap install & Gmail login:'
                     )}
                   </p>
-                  <p>
-                    {t(
-                      lang,
-                      'সরাসরি ইনস্টল ও Gmail লগইনের জন্য উপরের (⋮) মেনু থেকে "Open in Chrome" করুন।',
-                      'For 1-tap install & Gmail login, tap (⋮) and choose "Open in Chrome".'
-                    )}
-                  </p>
+                  {chromeHref && (
+                    <a
+                      href={chromeHref}
+                      target={isAndroid && !isInIframe ? undefined : '_blank'}
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white py-2 text-xs font-bold"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t(lang, 'Chrome-এ খুলুন', 'Open in Chrome')}</span>
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -1321,6 +1350,18 @@ export const AuthPortalModal: React.FC<Props> = ({
                       <Download className="h-4 w-4" />
                       <span>{t(lang, 'ফোনে অ্যাপ ইনস্টল করুন', 'Install App on Phone')}</span>
                     </button>
+                  )}
+
+                  {chromeHref && !isInIframe && !isInAppBrowser && (
+                    <a
+                      href={chromeHref}
+                      target={isAndroid ? undefined : '_blank'}
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0F172A] py-2.5 text-xs font-bold transition-colors"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-[#F85606]" />
+                      <span>{t(lang, 'Chrome-এ খুলুন', 'Open in Chrome')}</span>
+                    </a>
                   )}
 
                   {installFeedback && (
