@@ -5,7 +5,6 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -46,17 +45,6 @@ function isInIframe(): boolean {
   }
 }
 
-function isStandalonePWA(): boolean {
-  try {
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      Boolean((window.navigator as { standalone?: boolean }).standalone)
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function getWorkspaceAccessToken(): string | null {
   return cachedWorkspaceToken;
 }
@@ -93,36 +81,12 @@ export async function signInWithGoogle(): Promise<{
   redirected?: boolean;
 }> {
   const opId = ++authOpCounter;
-
-  // Installed mobile PWAs often flash black & cancel signInWithPopup; use redirect when not inside an iframe.
-  if (!isInIframe() && isStandalonePWA()) {
-    await signInWithRedirect(auth, googleProvider);
-    return { user: null, accessToken: null, redirected: true };
+  const result = await signInWithPopup(auth, googleProvider);
+  if (opId !== authOpCounter) {
+    throw new Error('Auth operation superseded');
   }
-
-  try {
-    const result = await signInWithPopup(auth, googleProvider);
-    if (opId !== authOpCounter) {
-      throw new Error('Auth operation superseded');
-    }
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    return { user: result.user, accessToken: credential?.accessToken ?? null };
-  } catch (err) {
-    const code =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: string }).code)
-        : '';
-    const canRedirectFallback =
-      !isInIframe() &&
-      (code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/web-storage-unsupported');
-    if (canRedirectFallback) {
-      await signInWithRedirect(auth, googleProvider);
-      return { user: null, accessToken: null, redirected: true };
-    }
-    throw err;
-  }
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  return { user: result.user, accessToken: credential?.accessToken ?? null };
 }
 
 export async function requestWorkspaceToken(): Promise<string | null> {
