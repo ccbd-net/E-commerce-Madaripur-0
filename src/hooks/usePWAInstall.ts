@@ -35,10 +35,13 @@ if (typeof window !== 'undefined') {
 export function usePWAInstall() {
   const [, forceUpdate] = useState(0);
   const [isIOS, setIsIOS] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
 
   useEffect(() => {
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
+    const ua = window.navigator.userAgent || '';
+    const lower = ua.toLowerCase();
+    setIsIOS(/iphone|ipad|ipod/.test(lower));
+    setIsInAppBrowser(/fban|fbav|instagram|whatsapp|messenger|line\/|wv\)/.test(lower));
 
     const onChange = () => forceUpdate((n) => n + 1);
     listeners.add(onChange);
@@ -78,6 +81,7 @@ export function usePWAInstall() {
     isInstallable: !!globalDeferredPrompt,
     isInstalled: globalIsInstalled,
     isIOS,
+    isInAppBrowser,
     install,
   };
 }

@@ -42,7 +42,6 @@ import {
   SUPER_ADMIN_EMAIL,
 } from './lib/constants';
 import {
-  completeRedirectSignIn,
   db,
   OperationType,
   safeSignOut,
@@ -209,10 +208,9 @@ export default function App() {
     }
   }, []);
 
-  // Test Firestore connection on mount + complete any redirect sign-in + load public catalog
+  // Test Firestore connection on mount + load public catalog
   useEffect(() => {
     testConnection();
-    completeRedirectSignIn();
     const loadCatalog = async () => {
       try {
         const [sSnap, pSnap, cSnap] = await Promise.all([
@@ -249,6 +247,18 @@ export default function App() {
       const isRootAdmin =
         fbUser.emailVerified &&
         fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+      const baseProfile: UserProfile = {
+        uid: fbUser.uid,
+        email: fbUser.email || '',
+        displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
+        photoURL: fbUser.photoURL || '',
+        role: isRootAdmin ? 'admin' : 'customer',
+      };
+
+      // Update UI immediately on sign-in so mobile users never appear stuck waiting for Firestore
+      setUser(baseProfile);
+      setAuthReady(true);
+
       const userRef = doc(db, 'users', fbUser.uid);
 
       try {
@@ -260,37 +270,20 @@ export default function App() {
             : data.role === 'seller'
             ? 'seller'
             : 'customer';
-          setUser({ ...data, uid: fbUser.uid, role: safeRole });
+          setUser({ ...baseProfile, ...data, uid: fbUser.uid, role: safeRole });
         } else {
-          const profile: UserProfile = {
-            uid: fbUser.uid,
-            email: fbUser.email || '',
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
-            photoURL: fbUser.photoURL || '',
-            role: isRootAdmin ? 'admin' : 'customer',
-          };
           try {
             await setDoc(userRef, {
-              ...profile,
+              ...baseProfile,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
           } catch (writeErr) {
             console.warn('User profile create skipped:', writeErr);
           }
-          setUser(profile);
         }
       } catch (err) {
         console.warn('Auth profile sync warning:', err);
-        setUser({
-          uid: fbUser.uid,
-          email: fbUser.email || '',
-          displayName: fbUser.displayName || 'User',
-          photoURL: fbUser.photoURL || '',
-          role: isRootAdmin ? 'admin' : 'customer',
-        });
-      } finally {
-        setAuthReady(true);
       }
     });
     return unsub;
@@ -428,6 +421,12 @@ export default function App() {
           lang,
           'এই অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।',
           'This account has been disabled.'
+        );
+      } else if (code === 'auth/internal-error') {
+        msg = t(
+          lang,
+          'Google লগইন পপ-আপ ব্লক হয়েছে বা কুকি বন্ধ আছে (auth/internal-error)। অনুগ্রহ করে Chrome ব্রাউজারে খুলুন, Third-party cookies চালু করুন এবং AdBlock/VPN বন্ধ করে আবার চেষ্টা করুন।',
+          'Google popup failed due to browser cookies, AdBlock, or in-app browser (auth/internal-error). Please open in Chrome, allow third-party cookies, and retry.'
         );
       } else if (
         code === 'auth/popup-closed-by-user' ||
@@ -1314,6 +1313,7 @@ export default function App() {
             onSignOut={handleSignOut}
             onOpenAccount={() => setAccountOpen(true)}
             onBecomeSeller={handleBecomeSeller}
+            onOpenInstallQR={() => openAuthPortal('install')}
           />
 
           <main className="flex-1">
@@ -1418,7 +1418,10 @@ export default function App() {
                   মাদারীপুর অনলাইন মার্কেটপ্লেস · Sadar, Shibchar, Rajoir, Kalkini & Dasar
                 </p>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <button type="button" onClick={() => openAuthPortal('install')} className="hover:text-white font-semibold">
+                  {t(lang, 'অ্যাপ ইনস্টল ও QR', 'Install App & QR')}
+                </button>
                 <button type="button" onClick={() => setActiveView('track')} className="hover:text-white">
                   {t(lang, 'অর্ডার ট্র্যাক', 'Track Order')}
                 </button>

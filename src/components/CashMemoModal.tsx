@@ -42,9 +42,16 @@ export const CashMemoModal: React.FC<Props> = ({ lang, order, onClose }) => {
         <div className="overflow-y-auto p-5 space-y-5 text-sm">
           {/* Brand Header */}
           <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b-2 border-[#F85606]">
-            <div>
-              <h2 className="text-xl font-extrabold text-[#F85606]">Madaripur-E-Commerce</h2>
-              <p className="text-xs text-slate-600">মাদারীপুর অনলাইন মার্কেটপ্লেস · Madaripur, Bangladesh</p>
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/brand-logo.png"
+                alt="Madaripur-E-Commerce"
+                className="h-11 w-11 rounded-xl object-cover shrink-0 border border-orange-200 bg-[#FC6902]"
+              />
+              <div>
+                <h2 className="text-xl font-extrabold text-[#F85606] leading-tight">Madaripur-E-Commerce</h2>
+                <p className="text-xs text-slate-600">মাদারীপুর অনলাইন মার্কেটপ্লেস · Madaripur, Bangladesh</p>
+              </div>
             </div>
             <div className="text-left sm:text-right text-xs">
               <p className="font-mono font-bold text-[#0F172A] text-sm">#{order.orderNumber}</p>

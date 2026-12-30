@@ -3,6 +3,7 @@ import {
   HelpCircle,
   LogOut,
   MapPin,
+  QrCode,
   Search,
   ShoppingCart,
   Store,
@@ -35,6 +36,7 @@ interface Props {
   onSignOut: () => void;
   onOpenAccount: () => void;
   onBecomeSeller: () => void;
+  onOpenInstallQR: () => void;
 }
 
 export const Header: React.FC<Props> = ({
@@ -56,6 +58,7 @@ export const Header: React.FC<Props> = ({
   onSignOut,
   onOpenAccount,
   onBecomeSeller,
+  onOpenInstallQR,
 }) => {
   return (
     <header className="sticky top-0 z-40 bg-[#F85606] text-white shadow-md no-print">
@@ -89,8 +92,17 @@ export const Header: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton lang={lang} variant="header" />
+            <button
+              type="button"
+              onClick={onOpenInstallQR}
+              className="inline-flex items-center gap-1 rounded bg-white/15 hover:bg-white/25 px-2 py-0.5 font-semibold whitespace-nowrap shrink-0 transition-colors"
+              aria-label={t(lang, 'অ্যাপ ইনস্টল ও QR কোড', 'Install App & QR Code')}
+            >
+              <QrCode className="h-3 w-3 shrink-0" />
+              <span>{t(lang, 'অ্যাপ / QR', 'App / QR')}</span>
+            </button>
             <button
               type="button"
               onClick={onToggleLang}

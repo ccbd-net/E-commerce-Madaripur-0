@@ -7,6 +7,7 @@ import {
   Download,
   LogOut,
   QrCode,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -302,15 +303,17 @@ export const AuthPortalModal: React.FC<Props> = ({
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>('half_yearly');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
+  const [showManualSteps, setShowManualSteps] = useState(false);
   const [hostCopied, setHostCopied] = useState(false);
 
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isInAppBrowser, install } = usePWAInstall();
 
   const installUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/?view=login&install=1`
+      ? `${window.location.origin}/?install=1`
       : '';
 
   useEffect(() => {
@@ -319,17 +322,62 @@ export const AuthPortalModal: React.FC<Props> = ({
 
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(installUrl, {
-      width: 240,
-      margin: 2,
-      color: { dark: '#0F172A', light: '#FFFFFF' },
-    })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {
-        // ignore QR error
-      });
+    const generateBrandedQr = async () => {
+      try {
+        const size = 320;
+        const canvas = document.createElement('canvas');
+        await QRCode.toCanvas(canvas, installUrl, {
+          width: size,
+          margin: 2,
+          errorCorrectionLevel: 'H',
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await new Promise<void>((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              const badgeSize = Math.round(size * 0.24);
+              const x = Math.round((size - badgeSize) / 2);
+              const y = Math.round((size - badgeSize) / 2);
+              const pad = 6;
+              ctx.save();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.beginPath();
+              ctx.roundRect(x - pad, y - pad, badgeSize + pad * 2, badgeSize + pad * 2, 16);
+              ctx.fill();
+              ctx.beginPath();
+              ctx.roundRect(x, y, badgeSize, badgeSize, 12);
+              ctx.clip();
+              ctx.drawImage(img, x, y, badgeSize, badgeSize);
+              ctx.restore();
+              resolve();
+            };
+            img.onerror = () => resolve();
+            img.src = '/brand-logo.png';
+          });
+        }
+
+        if (active) setQrDataUrl(canvas.toDataURL('image/png'));
+      } catch {
+        try {
+          const fallback = await QRCode.toDataURL(installUrl, {
+            width: 280,
+            margin: 2,
+            errorCorrectionLevel: 'H',
+            color: { dark: '#0F172A', light: '#FFFFFF' },
+          });
+          if (active) setQrDataUrl(fallback);
+        } catch {
+          // ignore QR error
+        }
+      }
+    };
+    if (installUrl) {
+      generateBrandedQr();
+    }
     return () => {
       active = false;
     };
@@ -345,6 +393,48 @@ export const AuthPortalModal: React.FC<Props> = ({
     }
   };
 
+  const handleShareQr = async () => {
+    try {
+      if (navigator.share) {
+        if (qrDataUrl && navigator.canShare) {
+          const res = await fetch(qrDataUrl);
+          const blob = await res.blob();
+          const file = new File([blob], 'madaripur-e-commerce-qr.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              title: 'Madaripur-E-Commerce',
+              text: t(
+                lang,
+                'মাদারীপুর অনলাইন মার্কেটপ্লেস অ্যাপ ইনস্টল করতে QR স্ক্যান করুন অথবা লিংকে প্রবেশ করুন:',
+                'Scan this QR or tap to install Madaripur-E-Commerce:'
+              ),
+              url: installUrl,
+              files: [file],
+            });
+            setShared(true);
+            setTimeout(() => setShared(false), 2000);
+            return;
+          }
+        }
+        await navigator.share({
+          title: 'Madaripur-E-Commerce',
+          text: t(
+            lang,
+            'মাদারীপুর অনলাইন মার্কেটপ্লেস অ্যাপ ইনস্টল করুন:',
+            'Install Madaripur-E-Commerce app:'
+          ),
+          url: installUrl,
+        });
+        setShared(true);
+        setTimeout(() => setShared(false), 2000);
+        return;
+      }
+      await handleCopyLink();
+    } catch {
+      // user cancelled or unsupported share
+    }
+  };
+
   const handleDownloadQr = () => {
     if (!qrDataUrl) return;
     const link = document.createElement('a');
@@ -357,14 +447,21 @@ export const AuthPortalModal: React.FC<Props> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-0 sm:p-4">
       <div className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl max-h-[94vh] flex flex-col">
         {/* Top Brand Bar */}
-        <div className="bg-[#0F172A] text-white px-4 py-3.5 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold leading-tight">
-              Madaripur-E-Commerce
-            </h3>
-            <p className="text-[11px] text-slate-300 mt-0.5">
-              {t(lang, 'মাদারীপুর অনলাইন মার্কেটপ্লেস · লগইন ও অ্যাপ', 'মাদারীপুর অনলাইন মার্কেটপ্লেস · Login & App')}
-            </p>
+        <div className="bg-[#0F172A] text-white px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/brand-logo.png"
+              alt="Madaripur-E-Commerce"
+              className="h-9 w-9 rounded-xl object-cover shrink-0 ring-1 ring-white/25 bg-[#FC6902]"
+            />
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold leading-tight truncate">
+                Madaripur-E-Commerce
+              </h3>
+              <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                {t(lang, 'মাদারীপুর অনলাইন মার্কেটপ্লেস · লগইন ও অ্যাপ', 'মাদারীপুর অনলাইন মার্কেটপ্লেস · Login & App')}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -462,7 +559,29 @@ export const AuthPortalModal: React.FC<Props> = ({
                   <span>
                     {hostCopied
                       ? t(lang, 'ডোমেইন কপি হয়েছে!', 'Domain copied!')
-                      : t(lang, `ডোমেইন কপি করুন`, `Copy domain`)}
+                      : t(lang, 'ডোমেইন কপি করুন', 'Copy domain')}
+                  </span>
+                </button>
+              )}
+              {(authError.includes('auth/internal-error') || authError.includes('Chrome')) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(window.location.href);
+                      setHostCopied(true);
+                      setTimeout(() => setHostCopied(false), 2000);
+                    } catch {
+                      // ignore clipboard error
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-rose-300 px-2.5 py-1.5 text-[11px] font-bold text-rose-900 hover:bg-rose-100"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>
+                    {hostCopied
+                      ? t(lang, 'লিংক কপি হয়েছে!', 'Link copied!')
+                      : t(lang, 'লিংক কপি করে Chrome-এ খুলুন', 'Copy link to open in Chrome')}
                   </span>
                 </button>
               )}
@@ -810,7 +929,27 @@ export const AuthPortalModal: React.FC<Props> = ({
 
           {/* PWA INSTALL + QR CODE TAB */}
           {tab === 'install' && (
-            <div className="space-y-4 text-center">
+            <div className="space-y-3.5 text-center">
+              {/* App Identity Preview Card */}
+              <div className="flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#FC6902] to-[#F85606] p-3 text-left text-white shadow-sm">
+                <img
+                  src="/brand-logo.png"
+                  alt="Madaripur-E-Commerce"
+                  className="h-14 w-14 rounded-2xl object-cover shrink-0 shadow-md ring-2 ring-white/40 bg-[#FC6902]"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold leading-tight truncate">
+                    Madaripur-E-Commerce
+                  </p>
+                  <p className="text-[11px] text-white/90 truncate mt-0.5">
+                    {t(lang, 'মাদারীপুর অনলাইন মার্কেটপ্লেস', 'Madaripur Online Marketplace')}
+                  </p>
+                  <p className="text-[10px] font-semibold text-white/85 mt-1">
+                    {t(lang, 'দ্রুত, হালকা · সরাসরি হোম স্ক্রিনে ইনস্টল', 'Fast, lightweight · Direct Home Screen app')}
+                  </p>
+                </div>
+              </div>
+
               {fromQrInstall && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">
                   {t(
@@ -821,12 +960,38 @@ export const AuthPortalModal: React.FC<Props> = ({
                 </div>
               )}
 
+              {isInAppBrowser && !isInstalled && (
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] text-amber-900 text-left space-y-1.5">
+                  <p className="font-bold">
+                    {t(
+                      lang,
+                      'সতর্কতা: আপনি ইন-অ্যাপ ব্রাউজারে আছেন।',
+                      'Note: You are inside an in-app browser.'
+                    )}
+                  </p>
+                  <p>
+                    {t(
+                      lang,
+                      'সরাসরি ইনস্টল ও Gmail লগইনের জন্য উপরের (⋮) মেনু থেকে "Open in Chrome" করুন।',
+                      'For 1-tap install & Gmail login, tap (⋮) and choose "Open in Chrome".'
+                    )}
+                  </p>
+                </div>
+              )}
+
               {isInstalled ? (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-1">
-                  <CheckCircle2 className="h-9 w-9 text-emerald-600 mx-auto" />
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 space-y-2">
+                  <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
                   <p className="text-sm font-bold text-emerald-900">
                     {t(lang, 'অ্যাপটি ইতিমধ্যেই ইনস্টল করা আছে!', 'App is already installed!')}
                   </p>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white py-2 text-xs font-bold"
+                  >
+                    {t(lang, 'সরাসরি কেনাকাটা শুরু করুন', 'Start Shopping Now')}
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -834,44 +999,52 @@ export const AuthPortalModal: React.FC<Props> = ({
                     type="button"
                     onClick={async () => {
                       if (isInstallable) {
-                        await install();
+                        const ok = await install();
+                        if (!ok) setShowManualSteps(true);
+                      } else {
+                        setShowManualSteps(true);
                       }
                     }}
-                    disabled={!isInstallable}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] disabled:bg-slate-200 disabled:text-slate-600 text-white py-3 text-sm font-bold shadow-sm transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] text-white py-3 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
                   >
                     <Download className="h-4 w-4" />
                     <span>
                       {isInstallable
                         ? t(lang, 'এখনই অ্যাপ ইনস্টল করুন (১-ট্যাপ)', 'Install App Now (1-Tap)')
                         : isIOS
-                        ? t(lang, 'Safari থেকে হোম স্ক্রিনে যোগ করুন', 'Add to Home Screen in Safari')
-                        : t(lang, 'ব্রাউজার মেনু থেকে "Install App" চাপুন', 'Tap "Install App" in Browser Menu')}
+                        ? t(lang, 'আইফোনে হোম স্ক্রিনে ইনস্টল করুন', 'Install on iPhone / iPad')
+                        : t(lang, 'ফোনে অ্যাপ ইনস্টল করুন', 'Install App on Phone')}
                     </span>
                   </button>
 
-                  {!isInstallable && (
-                    <div className="text-left rounded-lg bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
+                  {(showManualSteps || !isInstallable) && (
+                    <div
+                      className={`text-left rounded-xl border p-3 text-[11px] space-y-1 transition-colors ${
+                        showManualSteps
+                          ? 'bg-orange-50 border-[#F85606]/40 text-[#0F172A]'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
                       <p className="font-bold text-[#0F172A] flex items-center gap-1.5">
                         <Smartphone className="h-3.5 w-3.5 text-[#F85606]" />
                         {isIOS
-                          ? t(lang, 'iPhone / iPad নির্দেশনা:', 'iPhone / iPad Steps:')
-                          : t(lang, 'Android Chrome নির্দেশনা:', 'Android Chrome Steps:')}
+                          ? t(lang, 'iPhone / iPad ইনস্টল ধাপ:', 'iPhone / iPad Install Steps:')
+                          : t(lang, 'Android Chrome ইনস্টল ধাপ:', 'Android Chrome Install Steps:')}
                       </p>
                       {isIOS ? (
                         <p>
                           {t(
                             lang,
-                            '১. Safari-এর Share বাটনে ট্যাপ করুন। ২. "Add to Home Screen" নির্বাচন করুন।',
-                            '1. Tap Share in Safari. 2. Choose "Add to Home Screen".'
+                            '১. Safari-এর Share বাটনে ট্যাপ করুন। ২. "Add to Home Screen" → "Add" চাপুন।',
+                            '1. Tap Share in Safari. 2. Choose "Add to Home Screen" → "Add".'
                           )}
                         </p>
                       ) : (
                         <p>
                           {t(
                             lang,
-                            '১. Chrome-এর উপরের ডানদিকে (⋮) মেনু চাপুন। ২. "Install app" বা "Add to Home screen" নির্বাচন করুন।',
-                            '1. Tap Chrome menu (⋮). 2. Choose "Install app" or "Add to Home screen".'
+                            '১. Chrome-এর উপরের ডানদিকে (⋮) মেনু চাপুন। ২. "Install app" বা "Add to Home screen" → "Install" নির্বাচন করুন।',
+                            '1. Tap Chrome menu (⋮). 2. Choose "Install app" or "Add to Home screen" → "Install".'
                           )}
                         </p>
                       )}
@@ -880,40 +1053,64 @@ export const AuthPortalModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Scannable Offline QR Code */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              {/* Scannable Branded Offline QR Code */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
                 <p className="text-xs font-bold text-[#0F172A] flex items-center justify-center gap-1.5">
                   <QrCode className="h-4 w-4 text-[#F85606]" />
-                  {t(lang, 'QR কোড স্ক্যান করে লগইন ও ইনস্টল করুন', 'Scan QR to Open Login & Install')}
+                  {t(lang, 'QR কোড স্ক্যান করে সরাসরি অ্যাপ ইনস্টল করুন', 'Scan QR to Directly Install App')}
                 </p>
-                <div className="mx-auto w-44 h-44 bg-white rounded-xl p-2 border border-slate-200 flex items-center justify-center shadow-sm">
+                <div className="mx-auto w-44 h-44 bg-white rounded-2xl p-2 border border-slate-200 flex items-center justify-center shadow-sm">
                   {qrDataUrl ? (
-                    <img src={qrDataUrl} alt="Install QR Code" className="w-full h-full object-contain" />
+                    <img src={qrDataUrl} alt="Madaripur-E-Commerce Install QR Code" className="w-full h-full object-contain" />
                   ) : (
                     <span className="text-xs text-slate-400">...</span>
                   )}
                 </div>
-                <p className="text-[10px] text-slate-500 break-all font-mono">{installUrl}</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyLink}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 py-2 text-xs font-bold text-[#0F172A]"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    {copied ? t(lang, 'কপি হয়েছে!', 'Copied!') : t(lang, 'লিংক কপি', 'Copy Link')}
-                  </button>
+                <p className="text-[11px] text-slate-600">
+                  {t(
+                    lang,
+                    'দোকান, ভিজিটিং কার্ড বা ব্যানারে QRটি প্রিন্ট করে দিন — স্ক্যান করলেই সরাসরি ইনস্টল অপশন খুলবে।',
+                    'Print or share this QR — scanning opens the direct install option.'
+                  )}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={handleDownloadQr}
                     disabled={!qrDataUrl}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white py-2 text-xs font-bold"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white py-2 text-[11px] font-bold"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    {t(lang, 'QR ডাউনলোড', 'Save QR')}
+                    <span>{t(lang, 'QR সেভ', 'Save QR')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareQr}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white py-2 text-[11px] font-bold"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>{shared ? t(lang, 'শেয়ার!', 'Shared!') : t(lang, 'শেয়ার', 'Share')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 py-2 text-[11px] font-bold text-[#0F172A]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>{copied ? t(lang, 'কপি!', 'Copied!') : t(lang, 'কপি', 'Copy')}</span>
                   </button>
                 </div>
               </div>
+
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full rounded-lg border border-slate-200 bg-white hover:bg-slate-50 py-2 text-xs font-bold text-[#0F172A]"
+                >
+                  {t(lang, 'সরাসরি মার্কেটপ্লেসে প্রবেশ করুন →', 'Enter Marketplace Directly →')}
+                </button>
+              )}
             </div>
           )}
         </div>

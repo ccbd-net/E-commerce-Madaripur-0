@@ -14,14 +14,22 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         useCredentials: true,
         manifestFilename: 'manifest.webmanifest',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'favicon.ico',
+          'favicon.png',
+          'brand-logo.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
           name: 'Madaripur-E-Commerce',
           short_name: 'Madaripur',
           description: 'মাদারীপুর অনলাইন মার্কেটপ্লেস — All 5 Upazilas multi-vendor shopping app.',
-          theme_color: '#F85606',
-          background_color: '#EFF0F5',
+          theme_color: '#FC6902',
+          background_color: '#FC6902',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -50,7 +58,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           runtimeCaching: [
             {
