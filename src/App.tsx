@@ -42,6 +42,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from './lib/constants';
 import {
+  completeRedirectSignIn,
   db,
   OperationType,
   safeSignOut,
@@ -207,9 +208,10 @@ export default function App() {
     }
   }, []);
 
-  // Test Firestore connection on mount + load public catalog
+  // Test Firestore connection on mount + complete any redirect sign-in + load public catalog
   useEffect(() => {
     testConnection();
+    completeRedirectSignIn();
     const loadCatalog = async () => {
       try {
         const [sSnap, pSnap, cSnap] = await Promise.all([
@@ -382,8 +384,10 @@ export default function App() {
   const handleSignIn = async () => {
     setAuthLoading(true);
     try {
-      await signInWithGoogle();
-      showToast(t(lang, 'সফলভাবে লগইন হয়েছে!', 'Signed in successfully!'));
+      const res = await signInWithGoogle();
+      if (!res.redirected) {
+        showToast(t(lang, 'সফলভাবে লগইন হয়েছে!', 'Signed in successfully!'));
+      }
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err

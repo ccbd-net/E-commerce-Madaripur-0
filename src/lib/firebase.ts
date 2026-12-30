@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -36,6 +38,25 @@ for (const scope of WORKSPACE_SCOPES) {
 let cachedWorkspaceToken: string | null = null;
 let authOpCounter = 0;
 
+function isInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isStandalonePWA(): boolean {
+  try {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as { standalone?: boolean }).standalone)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function getWorkspaceAccessToken(): string | null {
   return cachedWorkspaceToken;
 }
@@ -55,17 +76,53 @@ export function subscribeToAuth(
   });
 }
 
+export async function completeRedirectSignIn(): Promise<User | null> {
+  if (isInIframe()) return null;
+  try {
+    const result = await getRedirectResult(auth);
+    return result?.user ?? null;
+  } catch (err) {
+    console.warn('Redirect sign-in completion warning:', err);
+    return null;
+  }
+}
+
 export async function signInWithGoogle(): Promise<{
-  user: User;
+  user: User | null;
   accessToken: string | null;
+  redirected?: boolean;
 }> {
   const opId = ++authOpCounter;
-  const result = await signInWithPopup(auth, googleProvider);
-  if (opId !== authOpCounter) {
-    throw new Error('Auth operation superseded');
+
+  // Installed mobile PWAs often flash black & cancel signInWithPopup; use redirect when not inside an iframe.
+  if (!isInIframe() && isStandalonePWA()) {
+    await signInWithRedirect(auth, googleProvider);
+    return { user: null, accessToken: null, redirected: true };
   }
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  return { user: result.user, accessToken: credential?.accessToken ?? null };
+
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    if (opId !== authOpCounter) {
+      throw new Error('Auth operation superseded');
+    }
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    return { user: result.user, accessToken: credential?.accessToken ?? null };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    const canRedirectFallback =
+      !isInIframe() &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/web-storage-unsupported');
+    if (canRedirectFallback) {
+      await signInWithRedirect(auth, googleProvider);
+      return { user: null, accessToken: null, redirected: true };
+    }
+    throw err;
+  }
 }
 
 export async function requestWorkspaceToken(): Promise<string | null> {

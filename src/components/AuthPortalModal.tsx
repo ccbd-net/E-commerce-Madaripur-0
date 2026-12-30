@@ -304,7 +304,7 @@ export const AuthPortalModal: React.FC<Props> = ({
   const installUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?view=login&install=1`
-      : 'https://e-commerce-madaripur.vercel.app/?view=login&install=1';
+      : '';
 
   useEffect(() => {
     setTab(initialTab);
