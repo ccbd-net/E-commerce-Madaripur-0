@@ -6,7 +6,9 @@ import {
   Copy,
   Download,
   ExternalLink,
+  KeyRound,
   LogOut,
+  Mail,
   QrCode,
   Share2,
   ShieldCheck,
@@ -272,6 +274,196 @@ export const SellerSubscriptionBox: React.FC<SubscriptionFormProps> = ({
   );
 };
 
+interface EmailAuthBoxProps {
+  lang: Language;
+  defaultOpen?: boolean;
+  loading: boolean;
+  onEmailSignIn: (email: string, password: string) => Promise<void>;
+  onEmailRegister: (name: string, email: string, password: string) => Promise<void>;
+  onPasswordReset: (email: string) => Promise<void>;
+}
+
+const EmailPasswordAuthBox: React.FC<EmailAuthBoxProps> = ({
+  lang,
+  defaultOpen = false,
+  loading,
+  onEmailSignIn,
+  onEmailRegister,
+  onPasswordReset,
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [localMsg, setLocalMsg] = useState('');
+  const [localErr, setLocalErr] = useState('');
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalErr('');
+    setLocalMsg('');
+    if (!email.trim().includes('@')) {
+      setLocalErr(t(lang, 'সঠিক ইমেইল দিন।', 'Enter a valid email address.'));
+      return;
+    }
+    if (password.length < 6) {
+      setLocalErr(t(lang, 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'Password must be at least 6 characters.'));
+      return;
+    }
+    if (mode === 'signup' && name.trim().length < 2) {
+      setLocalErr(t(lang, 'আপনার পূর্ণ নাম লিখুন।', 'Enter your full name.'));
+      return;
+    }
+    try {
+      if (mode === 'login') {
+        await onEmailSignIn(email, password);
+      } else {
+        await onEmailRegister(name, email, password);
+      }
+    } catch {
+      // handled & displayed via authError banner
+    }
+  };
+
+  const handleReset = async () => {
+    setLocalErr('');
+    setLocalMsg('');
+    if (!email.trim().includes('@')) {
+      setLocalErr(t(lang, 'পাসওয়ার্ড রিসেট করতে আগে ইমেইল লিখুন।', 'Enter your email first to reset password.'));
+      return;
+    }
+    try {
+      await onPasswordReset(email);
+      setLocalMsg(
+        t(
+          lang,
+          'রিসেট লিংক ইমেইলে পাঠানো হয়েছে (Inbox/Spam দেখুন)।',
+          'Password reset email sent (check Inbox/Spam).'
+        )
+      );
+    } catch {
+      // handled via authError banner
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 py-2.5 text-xs font-bold text-[#0F172A] transition-colors"
+      >
+        <Mail className="h-3.5 w-3.5 text-[#F85606]" />
+        <span>
+          {t(
+            lang,
+            'ইমেইল ও পাসওয়ার্ড দিয়ে লগইন / অ্যাকাউন্ট খুলুন',
+            'Login / Sign up with Email & Password'
+          )}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
+    >
+      <div className="grid grid-cols-2 gap-1 bg-white p-1 rounded-lg border border-slate-200">
+        <button
+          type="button"
+          onClick={() => {
+            setMode('login');
+            setLocalErr('');
+            setLocalMsg('');
+          }}
+          className={`rounded-md py-1.5 text-xs font-bold ${
+            mode === 'login' ? 'bg-[#0F172A] text-white' : 'text-slate-600'
+          }`}
+        >
+          {t(lang, 'লগইন', 'Login')}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode('signup');
+            setLocalErr('');
+            setLocalMsg('');
+          }}
+          className={`rounded-md py-1.5 text-xs font-bold ${
+            mode === 'signup' ? 'bg-[#F85606] text-white' : 'text-slate-600'
+          }`}
+        >
+          {t(lang, 'নতুন অ্যাকাউন্ট', 'Sign Up')}
+        </button>
+      </div>
+
+      {mode === 'signup' && (
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t(lang, 'আপনার পূর্ণ নাম *', 'Full name *')}
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+        />
+      )}
+
+      <div className="relative">
+        <Mail className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder={t(lang, 'ইমেইল ঠিকানা *', 'Email address *')}
+          className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+        />
+      </div>
+
+      <div className="relative">
+        <KeyRound className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={t(lang, 'পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *', 'Password (min 6 chars) *')}
+          className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+        />
+      </div>
+
+      {localErr && <p className="text-[11px] font-semibold text-rose-700">{localErr}</p>}
+      {localMsg && <p className="text-[11px] font-semibold text-emerald-700">{localMsg}</p>}
+
+      <button
+        type="submit"
+        disabled={loading}
+        className="w-full rounded-lg bg-[#F85606] hover:bg-[#e04d05] disabled:opacity-60 text-white py-2.5 text-xs font-bold transition-colors"
+      >
+        {loading
+          ? '...'
+          : mode === 'login'
+          ? t(lang, 'ইমেইল দিয়ে লগইন করুন', 'Sign In with Email')
+          : t(lang, 'নতুন অ্যাকাউন্ট তৈরি করুন', 'Create Account')}
+      </button>
+
+      {mode === 'login' && (
+        <button
+          type="button"
+          onClick={handleReset}
+          className="w-full text-center text-[11px] font-semibold text-slate-600 hover:text-[#F85606]"
+        >
+          {t(lang, 'পাসওয়ার্ড ভুলে গেছেন?', 'Forgot password?')}
+        </button>
+      )}
+    </form>
+  );
+};
+
 interface Props {
   lang: Language;
   initialTab?: AuthPortalTab;
@@ -285,6 +477,9 @@ interface Props {
   hasActiveSubscription: boolean;
   onClose: () => void;
   onSignIn: () => Promise<void>;
+  onEmailSignIn?: (email: string, password: string) => Promise<void>;
+  onEmailRegister?: (name: string, email: string, password: string) => Promise<void>;
+  onPasswordReset?: (email: string) => Promise<void>;
   onSignOut: () => void;
   onNavigate: (view: ActiveView) => void;
   onSubmitSubscription: (data: {
@@ -308,6 +503,9 @@ export const AuthPortalModal: React.FC<Props> = ({
   hasActiveSubscription,
   onClose,
   onSignIn,
+  onEmailSignIn,
+  onEmailRegister,
+  onPasswordReset,
   onSignOut,
   onNavigate,
   onSubmitSubscription,
@@ -695,6 +893,25 @@ export const AuthPortalModal: React.FC<Props> = ({
                     className="w-full !py-3 !text-sm shadow-sm"
                   />
 
+                  {onEmailSignIn && onEmailRegister && onPasswordReset && (
+                    <EmailPasswordAuthBox
+                      lang={lang}
+                      defaultOpen={
+                        Boolean(
+                          authError &&
+                            (authError.includes('auth/internal-error') ||
+                              authError.includes('popup') ||
+                              authError.includes('পপ-আপ') ||
+                              authError.includes('ইমেইল'))
+                        )
+                      }
+                      loading={authLoading}
+                      onEmailSignIn={onEmailSignIn}
+                      onEmailRegister={onEmailRegister}
+                      onPasswordReset={onPasswordReset}
+                    />
+                  )}
+
                   <ul className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs text-slate-700">
                     <li className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -845,6 +1062,25 @@ export const AuthPortalModal: React.FC<Props> = ({
                     )}
                     className="w-full !py-3 !text-xs shadow-sm"
                   />
+
+                  {onEmailSignIn && onEmailRegister && onPasswordReset && (
+                    <EmailPasswordAuthBox
+                      lang={lang}
+                      defaultOpen={
+                        Boolean(
+                          authError &&
+                            (authError.includes('auth/internal-error') ||
+                              authError.includes('popup') ||
+                              authError.includes('পপ-আপ') ||
+                              authError.includes('ইমেইল'))
+                        )
+                      }
+                      loading={authLoading}
+                      onEmailSignIn={onEmailSignIn}
+                      onEmailRegister={onEmailRegister}
+                      onPasswordReset={onPasswordReset}
+                    />
+                  )}
                 </>
               )}
             </div>

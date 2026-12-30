@@ -1,11 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
@@ -16,7 +24,19 @@ const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-27fc3520-c6ff-4e3a-b8b3-648be94e1d10';
 export const db = getFirestore(app, firestoreDatabaseId);
-export const auth = getAuth(app);
+
+function initFirebaseAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth = initFirebaseAuth();
 
 // Clean provider for standard customer/seller/admin sign-in (prevents sensitive OAuth scope warnings/blocks)
 export const googleProvider = new GoogleAuthProvider();
@@ -81,7 +101,11 @@ export async function signInWithGoogle(): Promise<{
   redirected?: boolean;
 }> {
   const opId = ++authOpCounter;
-  const result = await signInWithPopup(auth, googleProvider);
+  const result = await signInWithPopup(
+    auth,
+    googleProvider,
+    browserPopupRedirectResolver
+  );
   if (opId !== authOpCounter) {
     throw new Error('Auth operation superseded');
   }
@@ -89,9 +113,42 @@ export async function signInWithGoogle(): Promise<{
   return { user: result.user, accessToken: credential?.accessToken ?? null };
 }
 
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+}
+
+export async function registerWithEmail(
+  displayName: string,
+  email: string,
+  password: string
+): Promise<User> {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const cleanName = displayName.trim();
+  if (cleanName) {
+    try {
+      await updateProfile(result.user, { displayName: cleanName });
+    } catch {
+      // non-fatal
+    }
+  }
+  return result.user;
+}
+
+export async function resetPasswordByEmail(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
 export async function requestWorkspaceToken(): Promise<string | null> {
   const opId = ++authOpCounter;
-  const result = await signInWithPopup(auth, workspaceProvider);
+  const result = await signInWithPopup(
+    auth,
+    workspaceProvider,
+    browserPopupRedirectResolver
+  );
   if (opId !== authOpCounter) {
     throw new Error('Auth operation superseded');
   }

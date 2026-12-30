@@ -133,11 +133,22 @@ export const CheckoutModal: React.FC<Props> = ({
       });
       setPlacedOrder(order);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t(lang, 'অর্ডার সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।', 'Could not place order. Please try again.')
-      );
+      const rawMsg = err instanceof Error ? err.message : '';
+      console.error('Order submit error:', err);
+      if (rawMsg.toLowerCase().includes('insufficient permissions') || rawMsg.toLowerCase().includes('permission-denied')) {
+        setError(
+          t(
+            lang,
+            'অর্ডার জমা দেওয়ার অনুমতি পাওয়া যায়নি। একবার লগআউট করে আবার লগইন করে চেষ্টা করুন।',
+            'Permission denied while placing order. Please log out, sign in again, and retry.'
+          )
+        );
+      } else {
+        setError(
+          rawMsg ||
+            t(lang, 'অর্ডার সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।', 'Could not place order. Please try again.')
+        );
+      }
     } finally {
       setSubmitting(false);
     }

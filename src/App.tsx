@@ -45,7 +45,10 @@ import {
 import {
   db,
   OperationType,
+  registerWithEmail,
+  resetPasswordByEmail,
   safeSignOut,
+  signInWithEmail,
   signInWithGoogle,
   subscribeToAuth,
   testConnection,
@@ -475,8 +478,8 @@ export default function App() {
       } else if (code === 'auth/internal-error') {
         msg = t(
           lang,
-          'Google লগইন পপ-আপ ব্লক হয়েছে বা কুকি বন্ধ আছে (auth/internal-error)। অনুগ্রহ করে Chrome ব্রাউজারে খুলুন, Third-party cookies চালু করুন এবং AdBlock/VPN বন্ধ করে আবার চেষ্টা করুন।',
-          'Google popup failed due to browser cookies, AdBlock, or in-app browser (auth/internal-error). Please open in Chrome, allow third-party cookies, and retry.'
+          'এই ব্রাউজারে Google পপ-আপ ব্লক হয়েছে। নিচে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন, অথবা লিংক কপি করে Chrome-এ খুলুন।',
+          'Google popup is blocked in this browser/PWA. Use Email & Password below, or copy the link and open in Chrome.'
         );
       } else if (
         code === 'auth/popup-closed-by-user' ||
@@ -496,6 +499,99 @@ export default function App() {
       }
       setAuthError(msg);
       showToast(msg);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const mapEmailAuthError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    if (code === 'auth/operation-not-allowed') {
+      return t(
+        lang,
+        'Firebase Console → Authentication → Sign-in method থেকে "Email/Password" অপশনটি চালু (Enable) করুন।',
+        'Please enable "Email/Password" in Firebase Console → Authentication → Sign-in method.'
+      );
+    }
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return t(
+        lang,
+        'ইমেইল বা পাসওয়ার্ড সঠিক নয়। নতুন হলে "নতুন অ্যাকাউন্ট" ট্যাবে সাইন আপ করুন।',
+        'Invalid email or password. Use "Sign Up" if you are a new user.'
+      );
+    }
+    if (code === 'auth/email-already-in-use') {
+      return t(
+        lang,
+        'এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা আছে। "লগইন" ট্যাবে প্রবেশ করুন।',
+        'This email is already registered. Please switch to Login.'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      return t(
+        lang,
+        'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।',
+        'Password must be at least 6 characters.'
+      );
+    }
+    if (code === 'auth/invalid-email') {
+      return t(lang, 'সঠিক ইমেইল ঠিকানা দিন।', 'Please enter a valid email address.');
+    }
+    if (code === 'auth/network-request-failed') {
+      return t(lang, 'ইন্টারনেট সংযোগ পরীক্ষা করুন।', 'Network error. Check your connection.');
+    }
+    return t(
+      lang,
+      `লগইন হয়নি (${code || 'error'})। আবার চেষ্টা করুন।`,
+      `Auth failed (${code || 'error'}). Please retry.`
+    );
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithEmail(email, password);
+      setAuthError(null);
+      showToast(t(lang, 'সফলভাবে লগইন হয়েছে!', 'Signed in successfully!'));
+    } catch (err) {
+      const msg = mapEmailAuthError(err);
+      setAuthError(msg);
+      throw err;
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEmailRegister = async (name: string, email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await registerWithEmail(name, email, password);
+      setAuthError(null);
+      showToast(t(lang, 'নতুন অ্যাকাউন্ট তৈরি হয়েছে ও লগইন সফল!', 'Account created & signed in!'));
+    } catch (err) {
+      const msg = mapEmailAuthError(err);
+      setAuthError(msg);
+      throw err;
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await resetPasswordByEmail(email);
+      showToast(t(lang, 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো হয়েছে।', 'Password reset email sent.'));
+    } catch (err) {
+      const msg = mapEmailAuthError(err);
+      setAuthError(msg);
+      throw err;
     } finally {
       setAuthLoading(false);
     }
@@ -1735,6 +1831,9 @@ export default function App() {
                 setAuthError(null);
               }}
               onSignIn={handleSignIn}
+              onEmailSignIn={handleEmailSignIn}
+              onEmailRegister={handleEmailRegister}
+              onPasswordReset={handlePasswordReset}
               onSignOut={handleSignOut}
               onNavigate={setActiveView}
               onSubmitSubscription={handleSubmitSubscription}

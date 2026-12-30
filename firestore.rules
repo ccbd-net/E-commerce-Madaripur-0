@@ -267,11 +267,11 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isOwner(userId)
         && isValidUser(incoming())
         && incoming().uid == request.auth.uid
-        && incoming().email == request.auth.token.email
+        && (request.auth.token.email == null || incoming().email == request.auth.token.email)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -279,7 +279,7 @@ service cloud.firestore {
           (!isAdmin() && incoming().role == 'customer')
         );
       allow update: if isValidId(userId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().email == existing().email
@@ -297,7 +297,7 @@ service cloud.firestore {
       allow get: if isValidId(shopId);
       allow list: if true;
       allow create: if isValidId(shopId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidShop(incoming())
         && incoming().id == shopId
         && incoming().createdAt == request.time
@@ -307,7 +307,7 @@ service cloud.firestore {
           (incoming().ownerUid == request.auth.uid && incoming().status == 'pending')
         );
       allow update: if isValidId(shopId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidShop(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
@@ -321,7 +321,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'description', 'upazila', 'address', 'phone', 'whatsapp', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'logoUrl', 'coverUrl', 'lat', 'lng', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(shopId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+      allow delete: if isValidId(shopId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
     }
 
     // ---- Categories (Public read, Admin-only write) ----
@@ -348,7 +348,7 @@ service cloud.firestore {
       allow get: if isValidId(productId);
       allow list: if true;
       allow create: if isValidId(productId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidProduct(incoming())
         && incoming().id == productId
         && incoming().createdAt == request.time
@@ -363,7 +363,7 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(productId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidProduct(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
@@ -377,7 +377,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'category', 'description', 'price', 'originalPrice', 'stock', 'isFlashSale', 'imageUrl', 'shopName', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(productId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+      allow delete: if isValidId(productId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
     }
 
     // ---- Orders (Parent) ----
@@ -385,7 +385,7 @@ service cloud.firestore {
       allow get: if isValidId(orderId) && isSignedIn() && (existing().customerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().customerUid == request.auth.uid || isAdmin());
       allow create: if isValidId(orderId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidOrder(incoming())
         && incoming().id == orderId
         && incoming().customerUid == request.auth.uid
@@ -393,13 +393,12 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderId)
-        && isVerifiedUser()
+        && isAdmin()
         && isValidOrder(incoming())
         && incoming().id == existing().id
         && incoming().customerUid == existing().customerUid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && isAdmin();
+        && incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
@@ -408,7 +407,7 @@ service cloud.firestore {
       allow get: if isValidId(sellerOrderId) && isSignedIn() && (existing().shopOwnerUid == request.auth.uid || existing().customerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().shopOwnerUid == request.auth.uid || existing().customerUid == request.auth.uid || isAdmin());
       allow create: if isValidId(sellerOrderId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidSellerOrder(incoming())
         && incoming().id == sellerOrderId
         && incoming().customerUid == request.auth.uid
@@ -416,7 +415,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(sellerOrderId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidSellerOrder(incoming())
         && incoming().id == existing().id
         && incoming().orderId == existing().orderId
@@ -441,11 +440,11 @@ service cloud.firestore {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(logId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidAuditLog(incoming())
         && incoming().id == logId
         && incoming().actorUid == request.auth.uid
-        && incoming().actorEmail == request.auth.token.email
+        && (request.auth.token.email == null || incoming().actorEmail == request.auth.token.email)
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
@@ -465,7 +464,7 @@ service cloud.firestore {
       allow get: if isValidId(subId) && isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
       allow create: if isValidId(subId)
-        && isVerifiedUser()
+        && isSignedIn()
         && isValidSubscription(incoming())
         && incoming().id == subId
         && incoming().createdAt == request.time
@@ -474,7 +473,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             incoming().sellerUid == request.auth.uid
-            && incoming().sellerEmail == request.auth.token.email
+            && (request.auth.token.email == null || incoming().sellerEmail == request.auth.token.email)
             && incoming().status == 'pending'
             && (!('startedAt' in incoming()) || incoming().startedAt == null)
             && (!('expiresAt' in incoming()) || incoming().expiresAt == null)
