@@ -5,27 +5,28 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   LogOut,
   QrCode,
   Share2,
   ShieldCheck,
   ShoppingBag,
-  Smartphone,
   Store,
   Truck,
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
-  PAYMENT_NUMBERS,
+  buildSubscriptionPlans,
+  DEFAULT_PLATFORM_SETTINGS,
   SUBSCRIPTION_PLAN_MAP,
-  SUBSCRIPTION_PLANS,
 } from '../lib/constants';
 import { formatBDT, formatTimestamp, t } from '../lib/i18n';
 import {
   ActiveView,
   Language,
   PaymentMethod,
+  PlatformSettings,
   SellerSubscription,
   SubscriptionPlanId,
   UserProfile,
@@ -39,6 +40,7 @@ interface SubscriptionFormProps {
   selectedPlan: SubscriptionPlanId;
   onSelectPlan: (id: SubscriptionPlanId) => void;
   user: UserProfile;
+  platformSettings?: PlatformSettings;
   latestSubscription: SellerSubscription | null;
   isActive: boolean;
   onSubmitSubscription: (data: {
@@ -55,6 +57,7 @@ export const SellerSubscriptionBox: React.FC<SubscriptionFormProps> = ({
   selectedPlan,
   onSelectPlan,
   user,
+  platformSettings = DEFAULT_PLATFORM_SETTINGS,
   latestSubscription,
   isActive,
   onSubmitSubscription,
@@ -66,7 +69,15 @@ export const SellerSubscriptionBox: React.FC<SubscriptionFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
 
-  const plan = SUBSCRIPTION_PLAN_MAP[selectedPlan];
+  const dynamicPlans = buildSubscriptionPlans(platformSettings);
+  const plan =
+    dynamicPlans.find((p) => p.id === selectedPlan) ||
+    dynamicPlans[0];
+  const paymentNumbers = {
+    bkash: platformSettings.bkashNumber || DEFAULT_PLATFORM_SETTINGS.bkashNumber,
+    nagad: platformSettings.nagadNumber || DEFAULT_PLATFORM_SETTINGS.nagadNumber,
+    rocket: platformSettings.rocketNumber || DEFAULT_PLATFORM_SETTINGS.rocketNumber,
+  };
 
   if (isActive && latestSubscription) {
     return (
@@ -160,7 +171,7 @@ export const SellerSubscriptionBox: React.FC<SubscriptionFormProps> = ({
       )}
 
       <div className="grid grid-cols-3 gap-2">
-        {SUBSCRIPTION_PLANS.map((p) => {
+        {dynamicPlans.map((p) => {
           const active = selectedPlan === p.id;
           return (
             <button
@@ -219,7 +230,7 @@ export const SellerSubscriptionBox: React.FC<SubscriptionFormProps> = ({
 
         <p className="text-[11px] text-slate-700">
           {t(lang, 'Send Money করুন:', 'Send Money to:')}{' '}
-          <strong className="font-mono text-[#0F172A]">{PAYMENT_NUMBERS[method]}</strong>
+          <strong className="font-mono text-[#0F172A]">{paymentNumbers[method]}</strong>
         </p>
 
         <div className="grid sm:grid-cols-2 gap-2">
@@ -269,6 +280,7 @@ interface Props {
   authLoading: boolean;
   authError?: string | null;
   onClearAuthError?: () => void;
+  platformSettings?: PlatformSettings;
   mySubscription: SellerSubscription | null;
   hasActiveSubscription: boolean;
   onClose: () => void;
@@ -291,6 +303,7 @@ export const AuthPortalModal: React.FC<Props> = ({
   authLoading,
   authError = null,
   onClearAuthError,
+  platformSettings = DEFAULT_PLATFORM_SETTINGS,
   mySubscription,
   hasActiveSubscription,
   onClose,
@@ -304,17 +317,31 @@ export const AuthPortalModal: React.FC<Props> = ({
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
-  const [showManualSteps, setShowManualSteps] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState('');
   const [hostCopied, setHostCopied] = useState(false);
 
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const dynamicPlans = buildSubscriptionPlans(platformSettings);
+  const activeSelectedPlan =
+    dynamicPlans.find((p) => p.id === selectedPlan) || dynamicPlans[0];
 
   const { isInstallable, isInstalled, isIOS, isInAppBrowser, install } = usePWAInstall();
 
-  const installUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?install=1`
-      : '';
+  const resolvePublicAppOrigin = () => {
+    const custom = (platformSettings.appUrl || '').trim().replace(/\/+$/, '');
+    if (custom && /^https?:\/\//i.test(custom)) return custom;
+    if (typeof window === 'undefined') return '';
+    // Avoid pointing external QR scanners at the AI Studio dev editor URL
+    const origin = window.location.origin;
+    if (origin.includes('://ais-dev-')) {
+      return origin.replace('://ais-dev-', '://ais-pre-');
+    }
+    return origin;
+  };
+
+  const publicAppOrigin = resolvePublicAppOrigin();
+  const installUrl = publicAppOrigin ? `${publicAppOrigin}/?install=1` : '';
 
   useEffect(() => {
     setTab(initialTab);
@@ -735,6 +762,7 @@ export const AuthPortalModal: React.FC<Props> = ({
                   selectedPlan={selectedPlan}
                   onSelectPlan={setSelectedPlan}
                   user={user}
+                  platformSettings={platformSettings}
                   latestSubscription={mySubscription}
                   isActive={hasActiveSubscription}
                   onSubmitSubscription={onSubmitSubscription}
@@ -763,7 +791,7 @@ export const AuthPortalModal: React.FC<Props> = ({
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
-                    {SUBSCRIPTION_PLANS.map((p) => {
+                    {dynamicPlans.map((p) => {
                       const active = selectedPlan === p.id;
                       return (
                         <button
@@ -797,8 +825,8 @@ export const AuthPortalModal: React.FC<Props> = ({
 
                   <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
                     {(lang === 'bn'
-                      ? SUBSCRIPTION_PLAN_MAP[selectedPlan].featuresBn
-                      : SUBSCRIPTION_PLAN_MAP[selectedPlan].featuresEn
+                      ? activeSelectedPlan.featuresBn
+                      : activeSelectedPlan.featuresEn
                     ).map((f) => (
                       <div key={f} className="flex items-center gap-1.5">
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
@@ -812,8 +840,8 @@ export const AuthPortalModal: React.FC<Props> = ({
                     loading={authLoading}
                     label={t(
                       lang,
-                      `Gmail দিয়ে এগিয়ে যান (${SUBSCRIPTION_PLAN_MAP[selectedPlan].nameBn})`,
-                      `Continue with Gmail (${SUBSCRIPTION_PLAN_MAP[selectedPlan].nameEn})`
+                      `Gmail দিয়ে এগিয়ে যান (${activeSelectedPlan.nameBn})`,
+                      `Continue with Gmail (${activeSelectedPlan.nameEn})`
                     )}
                     className="w-full !py-3 !text-xs shadow-sm"
                   />
@@ -994,61 +1022,75 @@ export const AuthPortalModal: React.FC<Props> = ({
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (isInstallable) {
+                <div className="space-y-2">
+                  {isInstallable ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setInstallFeedback('');
                         const ok = await install();
-                        if (!ok) setShowManualSteps(true);
-                      } else {
-                        setShowManualSteps(true);
-                      }
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] text-white py-3 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>
-                      {isInstallable
-                        ? t(lang, 'এখনই অ্যাপ ইনস্টল করুন (১-ট্যাপ)', 'Install App Now (1-Tap)')
-                        : isIOS
-                        ? t(lang, 'আইফোনে হোম স্ক্রিনে ইনস্টল করুন', 'Install on iPhone / iPad')
-                        : t(lang, 'ফোনে অ্যাপ ইনস্টল করুন', 'Install App on Phone')}
-                    </span>
-                  </button>
-
-                  {(showManualSteps || !isInstallable) && (
-                    <div
-                      className={`text-left rounded-xl border p-3 text-[11px] space-y-1 transition-colors ${
-                        showManualSteps
-                          ? 'bg-orange-50 border-[#F85606]/40 text-[#0F172A]'
-                          : 'bg-slate-50 border-slate-200 text-slate-700'
-                      }`}
+                        if (ok) {
+                          setInstallFeedback(
+                            t(lang, 'অ্যাপ সফলভাবে ইনস্টল হয়েছে!', 'App installed successfully!')
+                          );
+                        }
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] text-white py-3 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
                     >
-                      <p className="font-bold text-[#0F172A] flex items-center gap-1.5">
-                        <Smartphone className="h-3.5 w-3.5 text-[#F85606]" />
-                        {isIOS
-                          ? t(lang, 'iPhone / iPad ইনস্টল ধাপ:', 'iPhone / iPad Install Steps:')
-                          : t(lang, 'Android Chrome ইনস্টল ধাপ:', 'Android Chrome Install Steps:')}
-                      </p>
-                      {isIOS ? (
-                        <p>
-                          {t(
-                            lang,
-                            '১. Safari-এর Share বাটনে ট্যাপ করুন। ২. "Add to Home Screen" → "Add" চাপুন।',
-                            '1. Tap Share in Safari. 2. Choose "Add to Home Screen" → "Add".'
-                          )}
-                        </p>
-                      ) : (
-                        <p>
-                          {t(
-                            lang,
-                            '১. Chrome-এর উপরের ডানদিকে (⋮) মেনু চাপুন। ২. "Install app" বা "Add to Home screen" → "Install" নির্বাচন করুন।',
-                            '1. Tap Chrome menu (⋮). 2. Choose "Install app" or "Add to Home screen" → "Install".'
-                          )}
-                        </p>
-                      )}
-                    </div>
+                      <Download className="h-4 w-4" />
+                      <span>{t(lang, 'এখনই অ্যাপ ইনস্টল করুন (১-ট্যাপ)', 'Install App Now (1-Tap)')}</span>
+                    </button>
+                  ) : isInIframe ? (
+                    <a
+                      href={installUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] text-white py-3 text-sm font-extrabold shadow-md transition-colors"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      <span>{t(lang, 'সরাসরি অ্যাপ খুলে ইনস্টল করুন', 'Open Standalone App to Install')}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (isIOS) {
+                          setInstallFeedback(
+                            t(
+                              lang,
+                              'Safari → Share → Add to Home Screen চাপুন।',
+                              'Tap Safari → Share → Add to Home Screen.'
+                            )
+                          );
+                        } else if (isInAppBrowser) {
+                          setInstallFeedback(
+                            t(
+                              lang,
+                              'উপরের (⋮) থেকে "Open in Chrome" করুন, তারপর ইনস্টল করুন।',
+                              'Tap (⋮) → "Open in Chrome" to install.'
+                            )
+                          );
+                        } else {
+                          setInstallFeedback(
+                            t(
+                              lang,
+                              'Chrome মেনু (⋮) → "Install app" বা "Add to Home screen" চাপুন।',
+                              'Tap Chrome menu (⋮) → "Install app".'
+                            )
+                          );
+                        }
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#D04100] text-white py-3 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>{t(lang, 'ফোনে অ্যাপ ইনস্টল করুন', 'Install App on Phone')}</span>
+                    </button>
+                  )}
+
+                  {installFeedback && (
+                    <p className="text-[11px] font-bold text-[#D04100] bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+                      {installFeedback}
+                    </p>
                   )}
                 </div>
               )}

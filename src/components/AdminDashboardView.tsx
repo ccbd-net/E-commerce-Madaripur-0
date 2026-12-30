@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Calendar,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -10,10 +11,13 @@ import {
   Image as ImageIcon,
   Mail,
   MapPin,
+  MessageCircle,
   Navigation,
   Package,
   Pencil,
+  Phone,
   Plus,
+  Settings,
   ShieldCheck,
   Store,
   Trash2,
@@ -21,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_PLATFORM_SETTINGS,
   DEMO_IMAGE_PRESETS,
   SUBSCRIPTION_PLAN_MAP,
   SUPER_ADMIN_EMAIL,
@@ -32,8 +37,11 @@ import {
   formatBDT,
   formatTimestamp,
   getGoogleMapsDirectionsUrl,
+  getTelUrl,
+  getWhatsAppUrl,
   STATUS_LABELS,
   t,
+  toDateInputValue,
 } from '../lib/i18n';
 import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
@@ -43,6 +51,7 @@ import {
   Language,
   Order,
   OrderStatus,
+  PlatformSettings,
   Product,
   SellerSubscription,
   Shop,
@@ -62,6 +71,7 @@ import { DeliveryMapModal } from './MapsComponents';
 type AdminTab =
   | 'overview'
   | 'subscriptions'
+  | 'settings'
   | 'approvals'
   | 'products'
   | 'categories'
@@ -80,7 +90,12 @@ interface Props {
   orders: Order[];
   subscriptions: SellerSubscription[];
   auditLogs: AuditLog[];
-  onApproveSubscription: (sub: SellerSubscription) => Promise<void>;
+  platformSettings: PlatformSettings;
+  onSavePlatformSettings: (next: PlatformSettings) => Promise<void>;
+  onApproveSubscription: (
+    sub: SellerSubscription,
+    custom?: { amount: number; expiresAtDate: string; status?: SubscriptionStatus }
+  ) => Promise<void>;
   onUpdateSubscriptionStatus: (sub: SellerSubscription, status: SubscriptionStatus) => Promise<void>;
   onCreateShop: (data: {
     name: string;
@@ -88,6 +103,10 @@ interface Props {
     upazila: UpazilaId;
     address: string;
     phone: string;
+    whatsapp?: string;
+    bkashNumber?: string;
+    nagadNumber?: string;
+    rocketNumber?: string;
     description: string;
     logoUrl?: string;
     status?: EntityStatus;
@@ -100,6 +119,10 @@ interface Props {
       upazila: UpazilaId;
       address: string;
       phone: string;
+      whatsapp?: string;
+      bkashNumber?: string;
+      nagadNumber?: string;
+      rocketNumber?: string;
       description: string;
       logoUrl?: string;
       status?: EntityStatus;
@@ -169,6 +192,8 @@ export const AdminDashboardView: React.FC<Props> = ({
   orders,
   subscriptions,
   auditLogs,
+  platformSettings,
+  onSavePlatformSettings,
   onApproveSubscription,
   onUpdateSubscriptionStatus,
   onCreateShop,
@@ -188,12 +213,34 @@ export const AdminDashboardView: React.FC<Props> = ({
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
 
+  // Platform Settings & Dynamic Subscription Plan Pricing state
+  const [settingsDraft, setSettingsDraft] = useState<PlatformSettings>(
+    platformSettings || DEFAULT_PLATFORM_SETTINGS
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState('');
+
+  React.useEffect(() => {
+    setSettingsDraft(platformSettings || DEFAULT_PLATFORM_SETTINGS);
+  }, [platformSettings]);
+
+  // Manual Subscription Approval / Calendar Edit Modal state
+  const [editingSub, setEditingSub] = useState<SellerSubscription | null>(null);
+  const [subAmount, setSubAmount] = useState('');
+  const [subExpiryDate, setSubExpiryDate] = useState('');
+  const [subStatusDraft, setSubStatusDraft] = useState<SubscriptionStatus>('active');
+  const [savingSub, setSavingSub] = useState(false);
+
   // Direct Add / Edit Seller form state
   const [editingShop, setEditingShop] = useState<Shop | null>(null);
   const [shopName, setShopName] = useState('');
   const [shopNameBn, setShopNameBn] = useState('');
   const [shopUpazila, setShopUpazila] = useState<UpazilaId>('sadar');
   const [shopPhone, setShopPhone] = useState('');
+  const [shopWhatsapp, setShopWhatsapp] = useState('');
+  const [shopBkash, setShopBkash] = useState('');
+  const [shopNagad, setShopNagad] = useState('');
+  const [shopRocket, setShopRocket] = useState('');
   const [shopAddress, setShopAddress] = useState('');
   const [shopDesc, setShopDesc] = useState('');
   const [shopStatus, setShopStatus] = useState<EntityStatus>('approved');
@@ -273,9 +320,67 @@ export const AdminDashboardView: React.FC<Props> = ({
     setShopNameBn('');
     setShopUpazila('sadar');
     setShopPhone('');
+    setShopWhatsapp('');
+    setShopBkash('');
+    setShopNagad('');
+    setShopRocket('');
     setShopAddress('');
     setShopDesc('');
     setShopStatus('approved');
+  };
+
+  const handleSaveSettingsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSettingsNotice('');
+    try {
+      await onSavePlatformSettings({
+        ...settingsDraft,
+        bkashNumber: settingsDraft.bkashNumber.trim(),
+        nagadNumber: settingsDraft.nagadNumber.trim(),
+        rocketNumber: settingsDraft.rocketNumber.trim(),
+        whatsappNumber: settingsDraft.whatsappNumber.trim(),
+        appUrl: settingsDraft.appUrl.trim().replace(/\/+$/, ''),
+        monthlyPrice: Math.max(0, Number(settingsDraft.monthlyPrice) || 0),
+        monthlyDays: Math.max(1, Number(settingsDraft.monthlyDays) || 30),
+        halfYearlyPrice: Math.max(0, Number(settingsDraft.halfYearlyPrice) || 0),
+        halfYearlyDays: Math.max(1, Number(settingsDraft.halfYearlyDays) || 180),
+        yearlyPrice: Math.max(0, Number(settingsDraft.yearlyPrice) || 0),
+        yearlyDays: Math.max(1, Number(settingsDraft.yearlyDays) || 365),
+      });
+      setSettingsNotice(
+        t(lang, 'সেটিংস সফলভাবে সংরক্ষিত হয়েছে!', 'Platform settings saved successfully!')
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const openSubEditor = (sub: SellerSubscription) => {
+    setEditingSub(sub);
+    setSubAmount(String(sub.amount ?? 0));
+    setSubExpiryDate(
+      sub.expiresAt
+        ? toDateInputValue(sub.expiresAt)
+        : toDateInputValue(new Date(Date.now() + (sub.durationDays || 30) * 86400000).toISOString())
+    );
+    setSubStatusDraft(sub.status === 'pending' ? 'active' : sub.status);
+  };
+
+  const handleSaveSubEditor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSub) return;
+    setSavingSub(true);
+    try {
+      await onApproveSubscription(editingSub, {
+        amount: Math.max(0, Number(subAmount) || 0),
+        expiresAtDate: subExpiryDate,
+        status: subStatusDraft,
+      });
+      setEditingSub(null);
+    } finally {
+      setSavingSub(false);
+    }
   };
 
   const handleSaveShop = async (e: React.FormEvent) => {
@@ -290,6 +395,10 @@ export const AdminDashboardView: React.FC<Props> = ({
           nameBn: shopNameBn.trim() || shopName.trim(),
           upazila: shopUpazila,
           phone: shopPhone.trim(),
+          whatsapp: shopWhatsapp.trim() || shopPhone.trim(),
+          bkashNumber: shopBkash.trim(),
+          nagadNumber: shopNagad.trim(),
+          rocketNumber: shopRocket.trim(),
           address: shopAddress.trim(),
           description: shopDesc.trim(),
           status: shopStatus,
@@ -301,6 +410,10 @@ export const AdminDashboardView: React.FC<Props> = ({
           nameBn: shopNameBn.trim() || shopName.trim(),
           upazila: shopUpazila,
           phone: shopPhone.trim(),
+          whatsapp: shopWhatsapp.trim() || shopPhone.trim(),
+          bkashNumber: shopBkash.trim(),
+          nagadNumber: shopNagad.trim(),
+          rocketNumber: shopRocket.trim(),
           address: shopAddress.trim(),
           description: shopDesc.trim(),
           status: shopStatus,
@@ -319,6 +432,10 @@ export const AdminDashboardView: React.FC<Props> = ({
     setShopNameBn(s.nameBn || '');
     setShopUpazila(s.upazila);
     setShopPhone(s.phone || '');
+    setShopWhatsapp(s.whatsapp || s.phone || '');
+    setShopBkash(s.bkashNumber || '');
+    setShopNagad(s.nagadNumber || '');
+    setShopRocket(s.rocketNumber || '');
     setShopAddress(s.address || '');
     setShopDesc(s.description || '');
     setShopStatus(s.status);
@@ -554,6 +671,7 @@ export const AdminDashboardView: React.FC<Props> = ({
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
     { id: 'subscriptions', label: `${t(lang, 'সাবস্ক্রিপশন', 'Plans')} (${pendingSubsCount || subscriptions.length})`, icon: <CreditCard className="h-3.5 w-3.5" /> },
+    { id: 'settings', label: t(lang, 'পেমেন্ট ও অ্যাপ', 'Settings'), icon: <Settings className="h-3.5 w-3.5" /> },
     { id: 'approvals', label: `${t(lang, 'সেলার', 'Sellers')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
     { id: 'products', label: `${t(lang, 'পণ্য', 'Products')} (${products.length})`, icon: <Package className="h-3.5 w-3.5" /> },
     { id: 'categories', label: `${t(lang, 'ক্যাটাগরি', 'Categories')} (${categories.length})`, icon: <FolderTree className="h-3.5 w-3.5" /> },
@@ -689,101 +807,312 @@ export const AdminDashboardView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* SELLER SUBSCRIPTIONS */}
+      {/* SELLER SUBSCRIPTIONS (Dynamic Pricing + Calendar Manual Approval) */}
       {tab === 'subscriptions' && (
-        <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
-          <table className="w-full text-xs text-left min-w-[740px]">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="p-3 font-bold">{t(lang, 'সেলার', 'Seller')}</th>
-                <th className="p-3 font-bold">{t(lang, 'প্যাকেজ', 'Plan')}</th>
-                <th className="p-3 font-bold">{t(lang, 'পেমেন্ট / TrxID', 'Payment / TrxID')}</th>
-                <th className="p-3 font-bold">{t(lang, 'স্ট্যাটাস', 'Status')}</th>
-                <th className="p-3 font-bold">{t(lang, 'মেয়াদ', 'Expires')}</th>
-                <th className="p-3 font-bold text-right">{t(lang, 'অ্যাকশন', 'Actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {subscriptions.length === 0 ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F172A]">
+                {t(lang, 'সাবস্ক্রিপশন ফি ও মেয়াদ নিয়ন্ত্রণ', 'Dynamic Subscription Fees & Duration')}
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                {t(
+                  lang,
+                  `মাসিক: ৳${settingsDraft.monthlyPrice} (${settingsDraft.monthlyDays} দিন) · ৬ মাস: ৳${settingsDraft.halfYearlyPrice} (${settingsDraft.halfYearlyDays} দিন) · ১ বছর: ৳${settingsDraft.yearlyPrice} (${settingsDraft.yearlyDays} দিন)`,
+                  `Monthly: ৳${settingsDraft.monthlyPrice} (${settingsDraft.monthlyDays}d) · 6-Month: ৳${settingsDraft.halfYearlyPrice} (${settingsDraft.halfYearlyDays}d) · Yearly: ৳${settingsDraft.yearlyPrice} (${settingsDraft.yearlyDays}d)`
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] hover:bg-[#F85606] text-white px-3.5 py-2 text-xs font-bold transition-colors"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>{t(lang, 'প্ল্যান ও পেমেন্ট সেটিংস বদলান', 'Edit Plans & Numbers')}</span>
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+            <table className="w-full text-xs text-left min-w-[760px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-slate-500">
-                    {t(lang, 'এখনো কোনো সাবস্ক্রিপশন আবেদন নেই।', 'No subscription requests yet.')}
-                  </td>
+                  <th className="p-3 font-bold">{t(lang, 'সেলার', 'Seller')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'প্যাকেজ', 'Plan')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'পেমেন্ট / TrxID', 'Payment / TrxID')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'স্ট্যাটাস', 'Status')}</th>
+                  <th className="p-3 font-bold">{t(lang, 'মেয়াদ', 'Expires')}</th>
+                  <th className="p-3 font-bold text-right">{t(lang, 'অ্যাকশন', 'Actions')}</th>
                 </tr>
-              ) : (
-                subscriptions.map((sub) => {
-                  const plan = SUBSCRIPTION_PLAN_MAP[sub.plan];
-                  const badge =
-                    sub.status === 'active'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : sub.status === 'pending'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200';
-                  return (
-                    <tr key={sub.id}>
-                      <td className="p-3">
-                        <p className="font-bold text-[#0F172A]">{sub.sellerName}</p>
-                        <p className="text-[11px] text-slate-500">{sub.sellerEmail}</p>
-                        <p className="text-[11px] text-slate-500">{sub.phone}</p>
-                      </td>
-                      <td className="p-3">
-                        <p className="font-bold text-[#0F172A]">
-                          {plan ? (lang === 'bn' ? plan.nameBn : plan.nameEn) : sub.plan}
-                        </p>
-                        <p className="text-[11px] font-bold text-[#F85606] tabular-nums">
-                          {formatBDT(sub.amount)} · {sub.durationDays}d
-                        </p>
-                      </td>
-                      <td className="p-3">
-                        <span className="uppercase font-bold text-slate-700">{sub.paymentMethod}</span>
-                        <span className="block font-mono text-[11px] text-slate-600">{sub.trxId}</span>
-                      </td>
-                      <td className="p-3">
-                        <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badge}`}>
-                          {sub.status}
-                        </span>
-                      </td>
-                      <td className="p-3 text-slate-600 whitespace-nowrap">
-                        {formatTimestamp(sub.expiresAt)}
-                      </td>
-                      <td className="p-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {sub.status !== 'active' && (
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {subscriptions.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-slate-500">
+                      {t(lang, 'এখনো কোনো সাবস্ক্রিপশন আবেদন নেই।', 'No subscription requests yet.')}
+                    </td>
+                  </tr>
+                ) : (
+                  subscriptions.map((sub) => {
+                    const plan = SUBSCRIPTION_PLAN_MAP[sub.plan];
+                    const badge =
+                      sub.status === 'active'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : sub.status === 'pending'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200';
+                    const waUrl = getWhatsAppUrl(
+                      sub.phone,
+                      `Madaripur-E-Commerce: ${sub.sellerName}, আপনার সাবস্ক্রিপশন স্ট্যাটাস এখন ${sub.status}।`
+                    );
+                    return (
+                      <tr key={sub.id}>
+                        <td className="p-3">
+                          <p className="font-bold text-[#0F172A]">{sub.sellerName}</p>
+                          <p className="text-[11px] text-slate-500">{sub.sellerEmail}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-[11px] text-slate-600">{sub.phone}</span>
+                            {waUrl && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                                WA
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <p className="font-bold text-[#0F172A]">
+                            {plan ? (lang === 'bn' ? plan.nameBn : plan.nameEn) : sub.plan}
+                          </p>
+                          <p className="text-[11px] font-bold text-[#F85606] tabular-nums">
+                            {formatBDT(sub.amount)} · {sub.durationDays}d
+                          </p>
+                        </td>
+                        <td className="p-3">
+                          <span className="uppercase font-bold text-slate-700">{sub.paymentMethod}</span>
+                          <span className="block font-mono text-[11px] text-slate-600">{sub.trxId}</span>
+                        </td>
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badge}`}>
+                            {sub.status}
+                          </span>
+                        </td>
+                        <td className="p-3 text-slate-600 whitespace-nowrap">
+                          {formatTimestamp(sub.expiresAt)}
+                        </td>
+                        <td className="p-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => onApproveSubscription(sub)}
-                              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                              onClick={() => openSubEditor(sub)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
                             >
-                              {t(lang, 'অনুমোদন', 'Approve')}
+                              <Calendar className="h-3 w-3" />
+                              <span>
+                                {sub.status !== 'active'
+                                  ? t(lang, 'অনুমোদন / তারিখ', 'Approve / Date')
+                                  : t(lang, 'মেয়াদ ও ফি এডিট', 'Edit Date / Fee')}
+                              </span>
                             </button>
-                          )}
-                          {sub.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSubscriptionStatus(sub, 'rejected')}
-                              className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
-                            >
-                              {t(lang, 'বাতিল', 'Reject')}
-                            </button>
-                          )}
-                          {sub.status === 'active' && (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSubscriptionStatus(sub, 'expired')}
-                              className="rounded-lg border border-slate-300 hover:border-rose-400 hover:text-rose-600 px-2.5 py-1.5 text-[11px] font-bold"
-                            >
-                              {t(lang, 'বন্ধ করুন', 'Expire')}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            {sub.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSubscriptionStatus(sub, 'rejected')}
+                                className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                              >
+                                {t(lang, 'বাতিল', 'Reject')}
+                              </button>
+                            )}
+                            {sub.status === 'active' && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSubscriptionStatus(sub, 'expired')}
+                                className="rounded-lg border border-slate-300 hover:border-rose-400 hover:text-rose-600 px-2.5 py-1.5 text-[11px] font-bold"
+                              >
+                                {t(lang, 'বন্ধ', 'Expire')}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
+      )}
+
+      {/* PLATFORM PAYMENT, QR URL & PLAN SETTINGS */}
+      {tab === 'settings' && (
+        <form onSubmit={handleSaveSettingsSubmit} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+              <Settings className="h-4 w-4 text-[#F85606]" />
+              <span>{t(lang, 'পেমেন্ট নম্বর, WhatsApp, QR লিংক ও প্ল্যান সেটিংস', 'Payment Numbers, WhatsApp, QR URL & Plans')}</span>
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {t(
+                lang,
+                'এখানে পরিবর্তন করলে সেলার সাবস্ক্রিপশন, চেকআউট ও QR কোডে সাথে সাথে আপডেট হবে।',
+                'Changes here apply immediately to seller subscriptions, checkout, and QR codes.'
+              )}
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              {t(lang, 'অ্যাডমিন বিকাশ / নগদ / রকেট ও WhatsApp', 'Admin bKash / Nagad / Rocket & WhatsApp')}
+            </h3>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">bKash Number</span>
+                <input
+                  type="text"
+                  value={settingsDraft.bkashNumber}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, bkashNumber: e.target.value })}
+                  placeholder="017XX-XXXXXX (Personal / Merchant)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">Nagad Number</span>
+                <input
+                  type="text"
+                  value={settingsDraft.nagadNumber}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, nagadNumber: e.target.value })}
+                  placeholder="018XX-XXXXXX (Personal / Merchant)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">Rocket Number</span>
+                <input
+                  type="text"
+                  value={settingsDraft.rocketNumber}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, rocketNumber: e.target.value })}
+                  placeholder="019XX-XXXXXX-1"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">Admin WhatsApp / Phone</span>
+                <input
+                  type="tel"
+                  value={settingsDraft.whatsappNumber}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, whatsappNumber: e.target.value })}
+                  placeholder="017XX-XXXXXX"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-slate-100">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              {t(lang, 'পাবলিক অ্যাপ লিংক (QR কোডের জন্য — AI Studio ছাড়া)', 'Public App URL (for QR Code — without AI Studio)')}
+            </h3>
+            <input
+              type="url"
+              value={settingsDraft.appUrl}
+              onChange={(e) => setSettingsDraft({ ...settingsDraft, appUrl: e.target.value })}
+              placeholder="https://your-live-domain.com"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#F85606] focus:outline-none"
+            />
+            <p className="text-[11px] text-slate-500">
+              {t(
+                lang,
+                'আপনার কাস্টম ডোমেইন বা সরাসরি পাবলিশড লিংক এখানে দিন। খালি রাখলে সরাসরি শেয়ার্ড অ্যাপ লিংক ব্যবহার হবে।',
+                'Paste your custom domain or direct published app URL here. Leave blank to use the shared app URL.'
+              )}
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-3 border-t border-slate-100">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              {t(lang, 'সেলার সাবস্ক্রিপশন ফি ও দিন সংখ্যা (যেকোনো সময় পরিবর্তনযোগ্য)', 'Editable Seller Subscription Plans')}
+            </h3>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50">
+                <p className="text-xs font-bold text-[#0F172A]">{t(lang, 'মাসিক প্ল্যান', 'Monthly Plan')}</p>
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsDraft.monthlyPrice}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, monthlyPrice: Number(e.target.value) })}
+                  placeholder="Amount (৳)"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={settingsDraft.monthlyDays}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, monthlyDays: Number(e.target.value) })}
+                  placeholder="Days"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50">
+                <p className="text-xs font-bold text-[#0F172A]">{t(lang, '৬ মাস প্ল্যান', '6-Month Plan')}</p>
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsDraft.halfYearlyPrice}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, halfYearlyPrice: Number(e.target.value) })}
+                  placeholder="Amount (৳)"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={settingsDraft.halfYearlyDays}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, halfYearlyDays: Number(e.target.value) })}
+                  placeholder="Days"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50">
+                <p className="text-xs font-bold text-[#0F172A]">{t(lang, '১ বছর প্ল্যান', 'Yearly Plan')}</p>
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsDraft.yearlyPrice}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, yearlyPrice: Number(e.target.value) })}
+                  placeholder="Amount (৳)"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={settingsDraft.yearlyDays}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, yearlyDays: Number(e.target.value) })}
+                  placeholder="Days"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {settingsNotice && (
+            <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              {settingsNotice}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="rounded-lg bg-[#F85606] hover:bg-[#D04100] disabled:opacity-60 text-white px-5 py-2.5 text-xs font-bold"
+          >
+            {savingSettings ? '...' : t(lang, 'সব সেটিংস সংরক্ষণ করুন', 'Save All Settings')}
+          </button>
+        </form>
       )}
 
       {/* SELLERS (ADD, EDIT, APPROVE, SUSPEND, DELETE) */}
@@ -847,7 +1176,7 @@ export const AdminDashboardView: React.FC<Props> = ({
                 type="tel"
                 value={shopPhone}
                 onChange={(e) => setShopPhone(e.target.value)}
-                placeholder={t(lang, 'ফোন নম্বর', 'Phone')}
+                placeholder={t(lang, 'ফোন / WhatsApp নম্বর', 'Phone / WhatsApp')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
               />
               <input
@@ -866,6 +1195,27 @@ export const AdminDashboardView: React.FC<Props> = ({
                 <option value="pending">Pending</option>
                 <option value="suspended">Suspended</option>
               </select>
+              <input
+                type="text"
+                value={shopBkash}
+                onChange={(e) => setShopBkash(e.target.value)}
+                placeholder={t(lang, 'সেলারের বিকাশ নম্বর', 'Seller bKash Number')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopNagad}
+                onChange={(e) => setShopNagad(e.target.value)}
+                placeholder={t(lang, 'সেলারের নগদ নম্বর', 'Seller Nagad Number')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={shopRocket}
+                onChange={(e) => setShopRocket(e.target.value)}
+                placeholder={t(lang, 'রকেট নম্বর (ঐচ্ছিক)', 'Rocket Number (optional)')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              />
             </div>
             <input
               type="text"
@@ -1427,6 +1777,26 @@ export const AdminDashboardView: React.FC<Props> = ({
                       </td>
                       <td className="p-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {getTelUrl(o.customerPhone) && (
+                            <a
+                              href={getTelUrl(o.customerPhone)}
+                              className="inline-flex items-center rounded bg-slate-100 hover:bg-slate-200 px-2 py-1.5 text-[#0F172A]"
+                              title="Call"
+                            >
+                              <Phone className="h-3 w-3" />
+                            </a>
+                          )}
+                          {getWhatsAppUrl(o.customerPhone, `Madaripur-E-Commerce Order #${o.orderNumber} (${formatBDT(o.total)})`) && (
+                            <a
+                              href={getWhatsAppUrl(o.customerPhone, `Madaripur-E-Commerce Order #${o.orderNumber} (${formatBDT(o.total)})`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center rounded bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1.5"
+                              title="WhatsApp"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() => onOpenMemo(o)}
@@ -1748,6 +2118,86 @@ export const AdminDashboardView: React.FC<Props> = ({
                 className="rounded-lg bg-[#F85606] hover:bg-[#D04100] text-white px-5 py-2 text-xs font-bold"
               >
                 {savingProd ? '...' : t(lang, 'সংরক্ষণ করুন', 'Save Product')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MANUAL SUBSCRIPTION CALENDAR & AMOUNT MODAL */}
+      {editingSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4">
+          <form
+            onSubmit={handleSaveSubEditor}
+            className="w-full max-w-sm bg-white rounded-xl shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-[#0F172A] text-white">
+              <h3 className="text-sm font-bold flex items-center gap-1.5">
+                <Calendar className="h-4 w-4 text-[#F85606]" />
+                {t(lang, 'মেয়াদ ও এমাউন্ট সেট করুন', 'Set Expiry Date & Amount')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingSub(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs">
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+                <p className="font-bold text-[#0F172A]">{editingSub.sellerName}</p>
+                <p className="text-[11px] text-slate-500">{editingSub.sellerEmail}</p>
+              </div>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">{t(lang, 'মেয়াদ শেষের তারিখ (ক্যালেন্ডার) *', 'Expiry Date (Calendar) *')}</span>
+                <input
+                  type="date"
+                  required
+                  value={subExpiryDate}
+                  onChange={(e) => setSubExpiryDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">{t(lang, 'ফি / এমাউন্ট (৳) *', 'Amount (৳) *')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={subAmount}
+                  onChange={(e) => setSubAmount(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">{t(lang, 'স্ট্যাটাস', 'Status')}</span>
+                <select
+                  value={subStatusDraft}
+                  onChange={(e) => setSubStatusDraft(e.target.value as SubscriptionStatus)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+                >
+                  <option value="active">Active</option>
+                  <option value="pending">Pending</option>
+                  <option value="expired">Expired</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </label>
+            </div>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSub(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold"
+              >
+                {t(lang, 'বাতিল', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={savingSub}
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 text-xs font-bold"
+              >
+                {savingSub ? '...' : t(lang, 'সেভ ও সক্রিয় করুন', 'Save & Apply')}
               </button>
             </div>
           </form>

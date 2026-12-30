@@ -1,19 +1,36 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Camera,
   CheckCircle2,
   Image as ImageIcon,
   MapPin,
+  MessageCircle,
   Navigation,
   Package,
   Pencil,
+  Phone,
   Plus,
   Store,
   Trash2,
   X,
 } from 'lucide-react';
-import { DEMO_IMAGE_PRESETS, SUBSCRIPTION_PLAN_MAP, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
-import { formatBDT, formatTimestamp, getGoogleMapsDirectionsUrl, STATUS_LABELS, t } from '../lib/i18n';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  DEMO_IMAGE_PRESETS,
+  SUBSCRIPTION_PLAN_MAP,
+  UPAZILA_MAP,
+  UPAZILAS,
+} from '../lib/constants';
+import {
+  formatBDT,
+  formatTimestamp,
+  getGoogleMapsDirectionsUrl,
+  getTelUrl,
+  getWhatsAppUrl,
+  STATUS_LABELS,
+  t,
+} from '../lib/i18n';
 import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
   CategoryInfo,
@@ -21,6 +38,7 @@ import {
   Language,
   OrderStatus,
   PaymentMethod,
+  PlatformSettings,
   Product,
   SellerOrder,
   SellerSubscription,
@@ -40,6 +58,7 @@ interface Props {
   products: Product[];
   sellerOrders: SellerOrder[];
   initialShopId?: string;
+  platformSettings?: PlatformSettings;
   mySubscription: SellerSubscription | null;
   hasActiveSubscription: boolean;
   onSubmitSubscription: (data: {
@@ -54,6 +73,10 @@ interface Props {
     upazila: UpazilaId;
     address: string;
     phone: string;
+    whatsapp?: string;
+    bkashNumber?: string;
+    nagadNumber?: string;
+    rocketNumber?: string;
     description: string;
     logoUrl?: string;
   }) => Promise<Shop>;
@@ -65,6 +88,10 @@ interface Props {
       upazila: UpazilaId;
       address: string;
       phone: string;
+      whatsapp?: string;
+      bkashNumber?: string;
+      nagadNumber?: string;
+      rocketNumber?: string;
       description: string;
       logoUrl?: string;
       status?: EntityStatus;
@@ -112,6 +139,7 @@ export const SellerPanelView: React.FC<Props> = ({
   products,
   sellerOrders,
   initialShopId,
+  platformSettings = DEFAULT_PLATFORM_SETTINGS,
   mySubscription,
   hasActiveSubscription,
   onSubmitSubscription,
@@ -173,6 +201,9 @@ export const SellerPanelView: React.FC<Props> = ({
   const [shopUpazila, setShopUpazila] = useState<UpazilaId>('sadar');
   const [shopAddress, setShopAddress] = useState('');
   const [shopPhone, setShopPhone] = useState('');
+  const [shopBkash, setShopBkash] = useState('');
+  const [shopNagad, setShopNagad] = useState('');
+  const [shopRocket, setShopRocket] = useState('');
   const [shopDesc, setShopDesc] = useState('');
   const [creatingShop, setCreatingShop] = useState(false);
 
@@ -183,6 +214,9 @@ export const SellerPanelView: React.FC<Props> = ({
   const [editShopUpazila, setEditShopUpazila] = useState<UpazilaId>('sadar');
   const [editShopAddress, setEditShopAddress] = useState('');
   const [editShopPhone, setEditShopPhone] = useState('');
+  const [editShopBkash, setEditShopBkash] = useState('');
+  const [editShopNagad, setEditShopNagad] = useState('');
+  const [editShopRocket, setEditShopRocket] = useState('');
   const [editShopDesc, setEditShopDesc] = useState('');
   const [editShopLogo, setEditShopLogo] = useState('');
   const [savingShop, setSavingShop] = useState(false);
@@ -251,6 +285,9 @@ export const SellerPanelView: React.FC<Props> = ({
     setEditShopUpazila(selectedShop.upazila);
     setEditShopAddress(selectedShop.address || '');
     setEditShopPhone(selectedShop.phone || '');
+    setEditShopBkash(selectedShop.bkashNumber || '');
+    setEditShopNagad(selectedShop.nagadNumber || '');
+    setEditShopRocket(selectedShop.rocketNumber || '');
     setEditShopDesc(selectedShop.description || '');
     setEditShopLogo(selectedShop.logoUrl || '');
     setEditingShop(true);
@@ -370,6 +407,10 @@ export const SellerPanelView: React.FC<Props> = ({
         upazila: editShopUpazila,
         address: editShopAddress.trim(),
         phone: editShopPhone.trim(),
+        whatsapp: editShopPhone.trim(),
+        bkashNumber: editShopBkash.trim(),
+        nagadNumber: editShopNagad.trim(),
+        rocketNumber: editShopRocket.trim(),
         description: editShopDesc.trim(),
         logoUrl: editShopLogo,
       });
@@ -416,6 +457,10 @@ export const SellerPanelView: React.FC<Props> = ({
         upazila: shopUpazila,
         address: shopAddress.trim(),
         phone: shopPhone.trim(),
+        whatsapp: shopPhone.trim(),
+        bkashNumber: shopBkash.trim(),
+        nagadNumber: shopNagad.trim(),
+        rocketNumber: shopRocket.trim(),
         description: shopDesc.trim(),
       });
       setSelectedShopId(created.id);
@@ -423,6 +468,9 @@ export const SellerPanelView: React.FC<Props> = ({
       setShopNameBn('');
       setShopAddress('');
       setShopPhone('');
+      setShopBkash('');
+      setShopNagad('');
+      setShopRocket('');
       setShopDesc('');
     } finally {
       setCreatingShop(false);
@@ -488,6 +536,7 @@ export const SellerPanelView: React.FC<Props> = ({
             selectedPlan={subPlan}
             onSelectPlan={setSubPlan}
             user={user}
+            platformSettings={platformSettings}
             latestSubscription={mySubscription}
             isActive={hasActiveSubscription}
             onSubmitSubscription={onSubmitSubscription}
@@ -566,7 +615,28 @@ export const SellerPanelView: React.FC<Props> = ({
               type="tel"
               value={shopPhone}
               onChange={(e) => setShopPhone(e.target.value)}
-              placeholder={t(lang, 'মোবাইল নম্বর', 'Phone number')}
+              placeholder={t(lang, 'মোবাইল / WhatsApp নম্বর *', 'Mobile / WhatsApp number *')}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={shopBkash}
+              onChange={(e) => setShopBkash(e.target.value)}
+              placeholder={t(lang, 'বিকাশ নম্বর (bKash)', 'bKash Number')}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={shopNagad}
+              onChange={(e) => setShopNagad(e.target.value)}
+              placeholder={t(lang, 'নগদ নম্বর (Nagad)', 'Nagad Number')}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={shopRocket}
+              onChange={(e) => setShopRocket(e.target.value)}
+              placeholder={t(lang, 'রকেট নম্বর (ঐচ্ছিক)', 'Rocket Number (optional)')}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
             />
             <input
@@ -574,7 +644,7 @@ export const SellerPanelView: React.FC<Props> = ({
               value={shopAddress}
               onChange={(e) => setShopAddress(e.target.value)}
               placeholder={t(lang, 'বাজার / ঠিকানা', 'Market / Address')}
-              className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
             />
             <textarea
               rows={2}
@@ -939,8 +1009,29 @@ export const SellerPanelView: React.FC<Props> = ({
                       type="tel"
                       value={editShopPhone}
                       onChange={(e) => setEditShopPhone(e.target.value)}
-                      placeholder={t(lang, 'ফোন নম্বর', 'Phone')}
+                      placeholder={t(lang, 'ফোন / WhatsApp নম্বর', 'Phone / WhatsApp')}
                       className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={editShopBkash}
+                      onChange={(e) => setEditShopBkash(e.target.value)}
+                      placeholder={t(lang, 'বিকাশ নম্বর (bKash)', 'bKash Number')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={editShopNagad}
+                      onChange={(e) => setEditShopNagad(e.target.value)}
+                      placeholder={t(lang, 'নগদ নম্বর (Nagad)', 'Nagad Number')}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={editShopRocket}
+                      onChange={(e) => setEditShopRocket(e.target.value)}
+                      placeholder={t(lang, 'রকেট নম্বর (ঐচ্ছিক)', 'Rocket Number (optional)')}
+                      className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#F85606] focus:outline-none"
                     />
                   </div>
                   <input
@@ -1119,9 +1210,18 @@ export const SellerPanelView: React.FC<Props> = ({
 
       {/* Incoming Seller Orders */}
       <section className="bg-white rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
-        <h2 className="text-base font-bold text-[#0F172A]">
-          {t(lang, 'ইনকামিং অর্ডারসমূহ', 'Incoming Orders')} ({myOrders.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+            <Bell className="h-4 w-4 text-[#F85606]" />
+            <span>{t(lang, 'ইনকামিং অর্ডারসমূহ', 'Incoming Orders')} ({myOrders.length})</span>
+          </h2>
+          {myOrders.some((o) => o.status === 'pending') && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 text-white px-2.5 py-1 text-[11px] font-bold">
+              {myOrders.filter((o) => o.status === 'pending').length}{' '}
+              {t(lang, 'টি নতুন অর্ডার অপেক্ষমাণ!', 'pending new order(s)!')}
+            </span>
+          )}
+        </div>
         {myOrders.length === 0 ? (
           <p className="text-xs text-slate-500 py-6 text-center">
             {t(lang, 'এখনো কোনো অর্ডার আসেনি।', 'No incoming orders yet.')}
@@ -1131,18 +1231,54 @@ export const SellerPanelView: React.FC<Props> = ({
             {myOrders.map((so) => {
               const st = STATUS_LABELS[so.status] || STATUS_LABELS.pending;
               const hasPin = typeof so.customerLat === 'number' && typeof so.customerLng === 'number';
+              const callHref = getTelUrl(so.customerPhone);
+              const waHref = getWhatsAppUrl(
+                so.customerPhone,
+                `আসসালামু আলাইকুম ${so.customerName}, Madaripur-E-Commerce-এর অর্ডার #${so.orderNumber} (${formatBDT(so.subtotal)}) নিয়ে যোগাযোগ করছি।`
+              );
               return (
-                <div key={so.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <div
+                  key={so.id}
+                  className={`border rounded-xl p-3.5 space-y-2.5 ${
+                    so.status === 'pending'
+                      ? 'border-[#F85606]/50 bg-orange-50/30'
+                      : 'border-slate-200'
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-mono text-xs font-bold text-[#0F172A]">#{so.orderNumber}</p>
                       <p className="text-xs font-semibold text-[#F85606] truncate">{so.shopName}</p>
-                      <p className="text-xs text-slate-600">{so.customerName} · {so.customerPhone}</p>
+                      <p className="text-xs text-slate-700 font-semibold">{so.customerName} · {so.customerPhone}</p>
                       <p className="text-[11px] text-slate-500">{so.customerAddress}</p>
                     </div>
                     <span className={`px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 ${st.color}`}>
                       {lang === 'bn' ? st.bn : st.en}
                     </span>
+                  </div>
+
+                  {/* Unified Phone Call + WhatsApp buttons */}
+                  <div className="flex flex-wrap gap-2">
+                    {callHref && (
+                      <a
+                        href={callHref}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        <Phone className="h-3 w-3" />
+                        <span>{t(lang, 'কল করুন', 'Call')}</span>
+                      </a>
+                    )}
+                    {waHref && (
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
                   </div>
 
                   <div className="text-xs text-slate-700 bg-slate-50 rounded-lg p-2 space-y-0.5">

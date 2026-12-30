@@ -37,6 +37,7 @@ interface Props {
   onOpenAccount: () => void;
   onBecomeSeller: () => void;
   onOpenInstallQR: () => void;
+  pendingSellerOrdersCount?: number;
 }
 
 export const Header: React.FC<Props> = ({
@@ -59,6 +60,7 @@ export const Header: React.FC<Props> = ({
   onOpenAccount,
   onBecomeSeller,
   onOpenInstallQR,
+  pendingSellerOrdersCount = 0,
 }) => {
   return (
     <header className="sticky top-0 z-40 bg-[#F85606] text-white shadow-md no-print">
@@ -192,10 +194,15 @@ export const Header: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigate('seller')}
-              className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              className="relative hidden sm:inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               <Store className="h-3.5 w-3.5" />
               <span>{t(lang, 'সেলার', 'Seller')}</span>
+              {pendingSellerOrdersCount > 0 && (
+                <span className="ml-0.5 min-w-[16px] h-[16px] rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center px-1 tabular-nums">
+                  {pendingSellerOrdersCount}
+                </span>
+              )}
             </button>
           )}
           {user?.role === 'admin' && (

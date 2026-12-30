@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, ShoppingBag, X } from 'lucide-react';
-import { PAYMENT_NUMBERS, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
-import { formatBDT, t } from '../lib/i18n';
+import { CheckCircle2, CreditCard, MessageCircle, ShoppingBag, X } from 'lucide-react';
+import { DEFAULT_PLATFORM_SETTINGS, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
+import { formatBDT, getWhatsAppUrl, t } from '../lib/i18n';
 import { verifyAndSplitOrder } from '../lib/orderVerify';
 import {
   CartItem,
   Language,
   Order,
   PaymentMethod,
+  PlatformSettings,
+  Shop,
   UpazilaId,
   UserProfile,
 } from '../lib/types';
@@ -17,6 +19,8 @@ import { MadaripurLocationPicker } from './MapsComponents';
 interface Props {
   lang: Language;
   items: CartItem[];
+  shops?: Shop[];
+  platformSettings?: PlatformSettings;
   defaultUpazila: UpazilaId;
   user: UserProfile | null;
   authLoading: boolean;
@@ -48,6 +52,8 @@ interface Props {
 export const CheckoutModal: React.FC<Props> = ({
   lang,
   items,
+  shops = [],
+  platformSettings = DEFAULT_PLATFORM_SETTINGS,
   defaultUpazila,
   user,
   authLoading,
@@ -71,6 +77,18 @@ export const CheckoutModal: React.FC<Props> = ({
   const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
   const deliveryFee = UPAZILA_MAP[upazila].fee;
   const total = subtotal + deliveryFee;
+
+  // Use single seller's own bKash/Nagad/Rocket/WhatsApp when all items belong to one seller
+  const uniqueShopIds = Array.from(new Set(items.map((i) => i.shopId)));
+  const singleShop =
+    uniqueShopIds.length === 1 ? shops.find((s) => s.id === uniqueShopIds[0]) || null : null;
+  const activePaymentNumbers = {
+    bkash: singleShop?.bkashNumber || platformSettings.bkashNumber || DEFAULT_PLATFORM_SETTINGS.bkashNumber,
+    nagad: singleShop?.nagadNumber || platformSettings.nagadNumber || DEFAULT_PLATFORM_SETTINGS.nagadNumber,
+    rocket: singleShop?.rocketNumber || platformSettings.rocketNumber || DEFAULT_PLATFORM_SETTINGS.rocketNumber,
+  };
+  const notifyPhone =
+    singleShop?.whatsapp || singleShop?.phone || platformSettings.whatsappNumber || '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,7 +158,28 @@ export const CheckoutModal: React.FC<Props> = ({
           <p className="text-xs text-slate-500">
             {t(lang, 'মোট প্রদেয়:', 'Total payable:')} <strong className="tabular-nums">{formatBDT(placedOrder.total)}</strong>
           </p>
-          <div className="grid grid-cols-2 gap-2.5 pt-2">
+          {(() => {
+            const firstShop =
+              placedOrder.shopIds.length === 1
+                ? shops.find((s) => s.id === placedOrder.shopIds[0])
+                : null;
+            const targetWa =
+              firstShop?.whatsapp || firstShop?.phone || platformSettings.whatsappNumber || '';
+            const msg = `নতুন অর্ডার #${placedOrder.orderNumber}\nনাম: ${placedOrder.customerName}\nফোন: ${placedOrder.customerPhone}\nঠিকানা: ${placedOrder.customerAddress}\nপণ্য: ${placedOrder.items.map((it) => `${it.nameBn || it.name} x${it.quantity}`).join(', ')}\nমোট: ${formatBDT(placedOrder.total)} (${placedOrder.paymentMethod.toUpperCase()})`;
+            const waUrl = getWhatsAppUrl(targetWa, msg);
+            return waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 text-xs font-bold shadow-sm"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>{t(lang, 'WhatsApp-এ সেলারকে অর্ডার জানান', 'Notify Seller on WhatsApp')}</span>
+              </a>
+            ) : null;
+          })()}
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => onOrderComplete(placedOrder)}
@@ -307,9 +346,17 @@ export const CheckoutModal: React.FC<Props> = ({
             {paymentMethod !== 'cod' && (
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
                 <p className="text-xs text-slate-700">
-                  {t(lang, 'এই নম্বরে Send Money করুন:', 'Send Money to:')}{' '}
-                  <strong className="font-mono text-[#0F172A]">{PAYMENT_NUMBERS[paymentMethod]}</strong>
+                  {singleShop && (singleShop.bkashNumber || singleShop.nagadNumber || singleShop.rocketNumber)
+                    ? t(lang, 'সেলারের নম্বরে Send Money করুন:', "Send Money to Seller's number:")
+                    : t(lang, 'এই নম্বরে Send Money করুন:', 'Send Money to:')}{' '}
+                  <strong className="font-mono text-[#0F172A]">{activePaymentNumbers[paymentMethod]}</strong>
                 </p>
+                {notifyPhone && (
+                  <p className="text-[11px] text-slate-500">
+                    {t(lang, 'পেমেন্ট বা অর্ডার সংক্রান্ত WhatsApp:', 'Order/Payment WhatsApp:')}{' '}
+                    <strong className="font-mono text-emerald-700">{notifyPhone}</strong>
+                  </p>
+                )}
                 <input
                   type="text"
                   required

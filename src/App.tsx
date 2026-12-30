@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -35,10 +35,11 @@ import { ShopViewModal } from './components/ShopViewModal';
 import { StorefrontView } from './components/StorefrontView';
 import { TrackOrderView } from './components/TrackOrderView';
 import {
+  buildSubscriptionPlans,
   CATEGORIES as DEFAULT_CATEGORIES,
+  DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_PRODUCTS,
   DEFAULT_SHOPS,
-  SUBSCRIPTION_PLAN_MAP,
   SUPER_ADMIN_EMAIL,
 } from './lib/constants';
 import {
@@ -49,7 +50,7 @@ import {
   subscribeToAuth,
   testConnection,
 } from './lib/firebase';
-import { t } from './lib/i18n';
+import { playOrderChime, t } from './lib/i18n';
 import {
   ActiveView,
   AuditLog,
@@ -60,6 +61,7 @@ import {
   Order,
   OrderStatus,
   PaymentMethod,
+  PlatformSettings,
   Product,
   SellerOrder,
   SellerSubscription,
@@ -132,6 +134,10 @@ export default function App() {
   const [subscriptions, setSubscriptions] = useState<SellerSubscription[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(
+    DEFAULT_PLATFORM_SETTINGS
+  );
+  const prevSellerOrderIdsRef = useRef<Set<string> | null>(null);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -228,6 +234,29 @@ export default function App() {
       }
     };
     loadCatalog();
+
+    // Live public listener for platform settings (payment numbers, dynamic plan pricing, QR URL)
+    const unsubSettings = onSnapshot(
+      doc(db, 'settings', 'platform'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<PlatformSettings>;
+          setPlatformSettings({
+            ...DEFAULT_PLATFORM_SETTINGS,
+            ...data,
+          });
+        } else {
+          setPlatformSettings(DEFAULT_PLATFORM_SETTINGS);
+        }
+      },
+      (err) => {
+        console.warn('Platform settings listener fallback to defaults:', err.message);
+      }
+    );
+
+    return () => {
+      unsubSettings();
+    };
   }, []);
 
   // Auth listener with strict Super Admin email check
@@ -237,6 +266,7 @@ export default function App() {
         setUser(null);
         setOrders([]);
         setSellerOrders([]);
+        prevSellerOrderIdsRef.current = null;
         setSubscriptions([]);
         setAllUsers([]);
         setAuditLogs([]);
@@ -323,8 +353,28 @@ export default function App() {
         onSnapshot(
           soQ,
           (snap) => {
-            const list = snap.docs.map((d) => ({ ...(d.data() as SellerOrder), id: d.id }));
-            setSellerOrders(list.sort((a, b) => (b.id > a.id ? 1 : -1)));
+            const list = snap.docs
+              .map((d) => ({ ...(d.data() as SellerOrder), id: d.id }))
+              .sort((a, b) => (b.id > a.id ? 1 : -1));
+            const nextIds = new Set(list.map((o) => o.id));
+            if (prevSellerOrderIdsRef.current !== null) {
+              const newPending = list.filter(
+                (o) => o.status === 'pending' && !prevSellerOrderIdsRef.current!.has(o.id)
+              );
+              if (newPending.length > 0) {
+                playOrderChime();
+                const latest = newPending[0];
+                showToast(
+                  t(
+                    lang,
+                    `🔔 নতুন অর্ডার এসেছে! #${latest.orderNumber}`,
+                    `🔔 New order received! #${latest.orderNumber}`
+                  )
+                );
+              }
+            }
+            prevSellerOrderIdsRef.current = nextIds;
+            setSellerOrders(list);
           },
           (err) => console.warn('Seller orders listener warning:', err.message)
         )
@@ -456,6 +506,7 @@ export default function App() {
       setUser(null);
       setOrders([]);
       setSellerOrders([]);
+      prevSellerOrderIdsRef.current = null;
       setSubscriptions([]);
       setAllUsers([]);
       setAuditLogs([]);
@@ -534,6 +585,10 @@ export default function App() {
     upazila: UpazilaId;
     address: string;
     phone: string;
+    whatsapp?: string;
+    bkashNumber?: string;
+    nagadNumber?: string;
+    rocketNumber?: string;
     description: string;
     logoUrl?: string;
     status?: EntityStatus;
@@ -551,6 +606,10 @@ export default function App() {
       upazila: data.upazila,
       address: data.address,
       phone: data.phone,
+      whatsapp: (data.whatsapp || data.phone || '').trim(),
+      bkashNumber: (data.bkashNumber || '').trim(),
+      nagadNumber: (data.nagadNumber || '').trim(),
+      rocketNumber: (data.rocketNumber || '').trim(),
       logoUrl: data.logoUrl || '',
       status,
       lat: null,
@@ -576,6 +635,10 @@ export default function App() {
       upazila: UpazilaId;
       address: string;
       phone: string;
+      whatsapp?: string;
+      bkashNumber?: string;
+      nagadNumber?: string;
+      rocketNumber?: string;
       description: string;
       logoUrl?: string;
       status?: EntityStatus;
@@ -593,6 +656,10 @@ export default function App() {
       upazila: updates.upazila,
       address: updates.address,
       phone: updates.phone,
+      whatsapp: (updates.whatsapp !== undefined ? updates.whatsapp : shop.whatsapp || updates.phone || '').trim(),
+      bkashNumber: (updates.bkashNumber !== undefined ? updates.bkashNumber : shop.bkashNumber || '').trim(),
+      nagadNumber: (updates.nagadNumber !== undefined ? updates.nagadNumber : shop.nagadNumber || '').trim(),
+      rocketNumber: (updates.rocketNumber !== undefined ? updates.rocketNumber : shop.rocketNumber || '').trim(),
       description: updates.description,
       logoUrl: updates.logoUrl !== undefined ? updates.logoUrl : shop.logoUrl || '',
       status: nextStatus,
@@ -605,6 +672,10 @@ export default function App() {
         upazila: updatedLocal.upazila,
         address: updatedLocal.address,
         phone: updatedLocal.phone,
+        whatsapp: updatedLocal.whatsapp || '',
+        bkashNumber: updatedLocal.bkashNumber || '',
+        nagadNumber: updatedLocal.nagadNumber || '',
+        rocketNumber: updatedLocal.rocketNumber || '',
         description: updatedLocal.description,
         logoUrl: updatedLocal.logoUrl || '',
         updatedAt: serverTimestamp(),
@@ -624,6 +695,10 @@ export default function App() {
         upazila: updatedLocal.upazila,
         address: updatedLocal.address || '',
         phone: updatedLocal.phone || '',
+        whatsapp: updatedLocal.whatsapp || '',
+        bkashNumber: updatedLocal.bkashNumber || '',
+        nagadNumber: updatedLocal.nagadNumber || '',
+        rocketNumber: updatedLocal.rocketNumber || '',
         logoUrl: updatedLocal.logoUrl || '',
         coverUrl: updatedLocal.coverUrl || '',
         status: nextStatus,
@@ -1044,6 +1119,38 @@ export default function App() {
     showToast(`${target.displayName} is now ${nextRole}`);
   };
 
+  const handleSavePlatformSettings = async (next: PlatformSettings) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    const cleanedUrl = (next.appUrl || '').trim().replace(/\/+$/, '');
+    const safeUrl = cleanedUrl && /^https?:\/\//i.test(cleanedUrl) ? cleanedUrl : '';
+    const sanitized: PlatformSettings = {
+      bkashNumber: (next.bkashNumber || '').trim(),
+      nagadNumber: (next.nagadNumber || '').trim(),
+      rocketNumber: (next.rocketNumber || '').trim(),
+      whatsappNumber: (next.whatsappNumber || '').trim(),
+      appUrl: safeUrl,
+      monthlyPrice: Math.max(0, Math.round(Number(next.monthlyPrice) || 0)),
+      monthlyDays: Math.max(1, Math.min(3650, Math.round(Number(next.monthlyDays) || 30))),
+      halfYearlyPrice: Math.max(0, Math.round(Number(next.halfYearlyPrice) || 0)),
+      halfYearlyDays: Math.max(1, Math.min(3650, Math.round(Number(next.halfYearlyDays) || 180))),
+      yearlyPrice: Math.max(0, Math.round(Number(next.yearlyPrice) || 0)),
+      yearlyDays: Math.max(1, Math.min(3650, Math.round(Number(next.yearlyDays) || 365))),
+    };
+    await setDoc(doc(db, 'settings', 'platform'), {
+      ...sanitized,
+      updatedAt: serverTimestamp(),
+    });
+    setPlatformSettings(sanitized);
+    await writeAudit('UPDATE_SETTINGS', 'settings', 'platform', `Updated payment, plan fees & QR URL`);
+    showToast(
+      t(
+        lang,
+        'পেমেন্ট নাম্বার, প্ল্যান ফি ও অ্যাপ লিংক সংরক্ষণ হয়েছে!',
+        'Payment numbers, plan fees & app URL saved!'
+      )
+    );
+  };
+
   const handleSubmitSubscription = async (data: {
     plan: SubscriptionPlanId;
     phone: string;
@@ -1051,7 +1158,9 @@ export default function App() {
     trxId: string;
   }) => {
     if (!user) throw new Error('Sign in required');
-    const planInfo = SUBSCRIPTION_PLAN_MAP[data.plan];
+    const dynamicPlans = buildSubscriptionPlans(platformSettings);
+    const planInfo =
+      dynamicPlans.find((p) => p.id === data.plan) || dynamicPlans[0];
     const subId = makeId('sub');
     const payload = {
       id: subId,
@@ -1092,16 +1201,46 @@ export default function App() {
     );
   };
 
-  const handleApproveSubscription = async (sub: SellerSubscription) => {
+  const handleApproveSubscription = async (
+    sub: SellerSubscription,
+    custom?: { amount: number; expiresAtDate: string; status?: SubscriptionStatus }
+  ) => {
     if (!user || user.role !== 'admin') throw new Error('Admin access required');
-    const expiresDate = new Date(Date.now() + sub.durationDays * 86400000);
-    await updateDoc(doc(db, 'subscriptions', sub.id), {
-      status: 'active',
-      startedAt: serverTimestamp(),
+    const nextStatus: SubscriptionStatus = custom?.status || 'active';
+    const nextAmount =
+      custom && Number.isFinite(custom.amount)
+        ? Math.max(0, Math.round(custom.amount))
+        : sub.amount;
+
+    let expiresDate = new Date(Date.now() + sub.durationDays * 86400000);
+    if (custom?.expiresAtDate) {
+      const parsed = new Date(`${custom.expiresAtDate}T23:59:59`);
+      if (!Number.isNaN(parsed.getTime())) {
+        expiresDate = parsed;
+      }
+    }
+    const nextDurationDays = Math.max(
+      1,
+      Math.min(3650, Math.ceil((expiresDate.getTime() - Date.now()) / 86400000))
+    );
+
+    const patch: Record<string, unknown> = {
+      status: nextStatus,
+      amount: nextAmount,
+      durationDays: nextDurationDays,
       expiresAt: Timestamp.fromDate(expiresDate),
       updatedAt: serverTimestamp(),
-    });
-    if (sub.sellerEmail.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+    };
+    if (nextStatus === 'active') {
+      patch.startedAt = serverTimestamp();
+    }
+
+    await updateDoc(doc(db, 'subscriptions', sub.id), patch);
+
+    if (
+      nextStatus === 'active' &&
+      sub.sellerEmail.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()
+    ) {
       try {
         await updateDoc(doc(db, 'users', sub.sellerUid), {
           role: 'seller',
@@ -1115,13 +1254,13 @@ export default function App() {
       'APPROVE_SUBSCRIPTION',
       'subscription',
       sub.id,
-      `${sub.sellerEmail} -> active (${sub.durationDays}d)`
+      `${sub.sellerEmail} -> ${nextStatus} (৳${nextAmount}, until ${expiresDate.toISOString().slice(0, 10)})`
     );
     showToast(
       t(
         lang,
-        `${sub.sellerName}-এর সেলার সাবস্ক্রিপশন চালু হয়েছে!`,
-        `Activated seller subscription for ${sub.sellerName}!`
+        `${sub.sellerName}-এর সাবস্ক্রিপশন আপডেট হয়েছে (৳${nextAmount})!`,
+        `Updated subscription for ${sub.sellerName} (৳${nextAmount})!`
       )
     );
   };
@@ -1272,6 +1411,9 @@ export default function App() {
   };
 
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
+  const pendingSellerOrdersCount = sellerOrders.filter(
+    (o) => o.status === 'pending' && (user?.role === 'admin' || o.shopOwnerUid === user?.uid)
+  ).length;
 
   return (
     <ErrorBoundary>
@@ -1314,6 +1456,7 @@ export default function App() {
             onOpenAccount={() => setAccountOpen(true)}
             onBecomeSeller={handleBecomeSeller}
             onOpenInstallQR={() => openAuthPortal('install')}
+            pendingSellerOrdersCount={pendingSellerOrdersCount}
           />
 
           <main className="flex-1">
@@ -1359,6 +1502,7 @@ export default function App() {
                 products={products}
                 sellerOrders={sellerOrders}
                 initialShopId={sellerPresetShopId}
+                platformSettings={platformSettings}
                 mySubscription={mySubscription}
                 hasActiveSubscription={hasActiveSubscription}
                 onSubmitSubscription={handleSubmitSubscription}
@@ -1384,6 +1528,8 @@ export default function App() {
                 orders={orders}
                 subscriptions={subscriptions}
                 auditLogs={auditLogs}
+                platformSettings={platformSettings}
+                onSavePlatformSettings={handleSavePlatformSettings}
                 onApproveSubscription={handleApproveSubscription}
                 onUpdateSubscriptionStatus={handleUpdateSubscriptionStatus}
                 onCreateShop={handleCreateShop}
@@ -1520,6 +1666,8 @@ export default function App() {
             <CheckoutModal
               lang={lang}
               items={cart}
+              shops={shops}
+              platformSettings={platformSettings}
               defaultUpazila={upazila}
               user={user}
               authLoading={authLoading}
@@ -1578,6 +1726,7 @@ export default function App() {
               authLoading={authLoading}
               authError={authError}
               onClearAuthError={() => setAuthError(null)}
+              platformSettings={platformSettings}
               mySubscription={mySubscription}
               hasActiveSubscription={hasActiveSubscription}
               onClose={() => {

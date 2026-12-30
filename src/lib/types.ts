@@ -67,6 +67,10 @@ export interface Shop {
   upazila: UpazilaId;
   address?: string;
   phone?: string;
+  whatsapp?: string;
+  bkashNumber?: string;
+  nagadNumber?: string;
+  rocketNumber?: string;
   logoUrl?: string;
   coverUrl?: string;
   status: EntityStatus;
@@ -181,7 +185,22 @@ export interface AuditLog {
   createdAt?: string | unknown;
 }
 
-export type SubscriptionPlanId = 'monthly' | 'half_yearly' | 'yearly';
+export type SubscriptionPlanId = 'monthly' | 'half_yearly' | 'yearly' | 'custom';
+
+export interface PlatformSettings {
+  bkashNumber: string;
+  nagadNumber: string;
+  rocketNumber: string;
+  whatsappNumber: string;
+  appUrl: string;
+  monthlyPrice: number;
+  monthlyDays: number;
+  halfYearlyPrice: number;
+  halfYearlyDays: number;
+  yearlyPrice: number;
+  yearlyDays: number;
+  updatedAt?: string | unknown;
+}
 
 export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'rejected';
 

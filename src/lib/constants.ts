@@ -1,6 +1,7 @@
 import {
   CategoryInfo,
   OrderStatus,
+  PlatformSettings,
   Product,
   Shop,
   SubscriptionPlanId,
@@ -109,11 +110,82 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanInfo[] = [
   },
 ];
 
-export const SUBSCRIPTION_PLAN_MAP: Record<SubscriptionPlanId, SubscriptionPlanInfo> =
-  SUBSCRIPTION_PLANS.reduce((acc, p) => {
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  bkashNumber: PAYMENT_NUMBERS.bkash,
+  nagadNumber: PAYMENT_NUMBERS.nagad,
+  rocketNumber: PAYMENT_NUMBERS.rocket,
+  whatsappNumber: '01700-000000',
+  appUrl: '',
+  monthlyPrice: 299,
+  monthlyDays: 30,
+  halfYearlyPrice: 1499,
+  halfYearlyDays: 180,
+  yearlyPrice: 2499,
+  yearlyDays: 365,
+};
+
+export function buildSubscriptionPlans(settings: PlatformSettings): SubscriptionPlanInfo[] {
+  const mDays = Math.max(1, Number(settings.monthlyDays) || 30);
+  const hDays = Math.max(1, Number(settings.halfYearlyDays) || 180);
+  const yDays = Math.max(1, Number(settings.yearlyDays) || 365);
+  return [
+    {
+      id: 'monthly',
+      nameBn: 'মাসিক প্ল্যান',
+      nameEn: 'Monthly Plan',
+      durationBn: `${mDays} দিন`,
+      durationEn: `${mDays} days`,
+      durationDays: mDays,
+      price: Math.max(0, Number(settings.monthlyPrice ?? 299)),
+      featuresBn: ['আনলিমিটেড পণ্য আপলোড', 'অর্ডার, WhatsApp ও GPS ম্যাপ'],
+      featuresEn: ['Unlimited product listings', 'Orders, WhatsApp & GPS map'],
+    },
+    {
+      id: 'half_yearly',
+      nameBn: '৬ মাস প্ল্যান',
+      nameEn: '6 Months Plan',
+      durationBn: `${hDays} দিন`,
+      durationEn: `${hDays} days`,
+      durationDays: hDays,
+      price: Math.max(0, Number(settings.halfYearlyPrice ?? 1499)),
+      badgeBn: 'জনপ্রিয়',
+      badgeEn: 'Popular',
+      featuresBn: ['ফ্ল্যাশ সেলে অগ্রাধিকার', 'WhatsApp অর্ডার অ্যালার্ট'],
+      featuresEn: ['Flash Sale priority', 'WhatsApp order alerts'],
+    },
+    {
+      id: 'yearly',
+      nameBn: '১ বছর প্ল্যান',
+      nameEn: 'Yearly Plan',
+      durationBn: `${yDays} দিন`,
+      durationEn: `${yDays} days`,
+      durationDays: yDays,
+      price: Math.max(0, Number(settings.yearlyPrice ?? 2499)),
+      badgeBn: 'সেরা ভ্যালু',
+      badgeEn: 'Best Value',
+      featuresBn: ['ভেরিফায়েড সেলার ব্যাজ', 'প্রায়োরিটি সাপোর্ট'],
+      featuresEn: ['Verified seller badge', 'Priority support'],
+    },
+  ];
+}
+
+export const SUBSCRIPTION_PLAN_MAP: Record<SubscriptionPlanId, SubscriptionPlanInfo> = {
+  ...SUBSCRIPTION_PLANS.reduce((acc, p) => {
     acc[p.id] = p;
     return acc;
-  }, {} as Record<SubscriptionPlanId, SubscriptionPlanInfo>);
+  }, {} as Record<SubscriptionPlanId, SubscriptionPlanInfo>),
+  custom: {
+    id: 'custom',
+    nameBn: 'কাস্টম প্ল্যান',
+    nameEn: 'Custom Plan',
+    durationBn: 'কাস্টম মেয়াদ',
+    durationEn: 'Custom duration',
+    durationDays: 30,
+    price: 0,
+    featuresBn: ['অ্যাডমিন নির্ধারিত মেয়াদ ও ফি'],
+    featuresEn: ['Admin-configured duration & fee'],
+  },
+};
 
 // Curated starter shops — intentionally WITHOUT fake street lat/lng coordinates.
 // Sellers or Admin can pin the real shop coordinates via Google Maps inside Seller Panel.

@@ -1,7 +1,7 @@
 import React from 'react';
-import { MapPin, Phone, Star, Store, X } from 'lucide-react';
+import { MapPin, MessageCircle, Phone, Star, Store, X } from 'lucide-react';
 import { UPAZILA_MAP } from '../lib/constants';
-import { formatBDT, t } from '../lib/i18n';
+import { formatBDT, getTelUrl, getWhatsAppUrl, t } from '../lib/i18n';
 import { Language, Product, Shop } from '../lib/types';
 import { ShopLocationMap } from './MapsComponents';
 
@@ -22,6 +22,12 @@ export const ShopViewModal: React.FC<Props> = ({
 }) => {
   const shopProducts = products.filter((p) => p.shopId === shop.id && p.status === 'approved');
   const upz = UPAZILA_MAP[shop.upazila];
+  const contactPhone = shop.whatsapp || shop.phone || '';
+  const callUrl = getTelUrl(contactPhone);
+  const waUrl = getWhatsAppUrl(
+    contactPhone,
+    `আসসালামু আলাইকুম ${shop.nameBn || shop.name}, Madaripur-E-Commerce থেকে আপনার পণ্য সম্পর্কে জানতে চাই।`
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4">
@@ -60,14 +66,56 @@ export const ShopViewModal: React.FC<Props> = ({
         <div className="overflow-y-auto p-4 sm:p-5 space-y-5">
           {shop.description && <p className="text-sm text-slate-600">{shop.description}</p>}
 
-          <div className="flex items-center gap-4 text-xs text-slate-600 pb-3 border-b border-slate-100 tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pb-3 border-b border-slate-100 tabular-nums">
             <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
               <Star className="h-3.5 w-3.5 fill-amber-500" />
               {(shop.rating || 4.7).toFixed(1)}
             </span>
             <span>{shopProducts.length} {t(lang, 'টি পণ্য', 'products')}</span>
             {shop.address && <span className="truncate">{shop.address}</span>}
+            <div className="ml-auto flex items-center gap-1.5">
+              {callUrl && (
+                <a
+                  href={callUrl}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] text-white px-2.5 py-1.5 text-[11px] font-bold"
+                >
+                  <Phone className="h-3 w-3" />
+                  <span>{t(lang, 'কল', 'Call')}</span>
+                </a>
+              )}
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                >
+                  <MessageCircle className="h-3 w-3" />
+                  <span>WhatsApp</span>
+                </a>
+              )}
+            </div>
           </div>
+
+          {(shop.bkashNumber || shop.nagadNumber || shop.rocketNumber) && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs flex flex-wrap gap-3">
+              {shop.bkashNumber && (
+                <span className="font-semibold text-slate-700">
+                  bKash: <strong className="font-mono text-[#0F172A]">{shop.bkashNumber}</strong>
+                </span>
+              )}
+              {shop.nagadNumber && (
+                <span className="font-semibold text-slate-700">
+                  Nagad: <strong className="font-mono text-[#0F172A]">{shop.nagadNumber}</strong>
+                </span>
+              )}
+              {shop.rocketNumber && (
+                <span className="font-semibold text-slate-700">
+                  Rocket: <strong className="font-mono text-[#0F172A]">{shop.rocketNumber}</strong>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Interactive Google Map */}
           <div className="space-y-2">

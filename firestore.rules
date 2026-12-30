@@ -81,7 +81,7 @@ service cloud.firestore {
 
     function isValidShop(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'upazila', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'nameBn', 'slug', 'description', 'upazila', 'address', 'phone', 'logoUrl', 'coverUrl', 'status', 'lat', 'lng', 'rating', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'nameBn', 'slug', 'description', 'upazila', 'address', 'phone', 'whatsapp', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'logoUrl', 'coverUrl', 'status', 'lat', 'lng', 'rating', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
         && isValidString(data.name, 1, 120)
@@ -91,6 +91,10 @@ service cloud.firestore {
         && isValidUpazila(data.upazila)
         && isOptionalString(data, 'address', 250)
         && isOptionalString(data, 'phone', 30)
+        && isOptionalString(data, 'whatsapp', 30)
+        && isOptionalString(data, 'bkashNumber', 60)
+        && isOptionalString(data, 'nagadNumber', 60)
+        && isOptionalString(data, 'rocketNumber', 60)
         && isOptionalString(data, 'logoUrl', 150000)
         && isOptionalString(data, 'coverUrl', 150000)
         && isValidStatus(data.status)
@@ -199,12 +203,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidSubscriptionPlan(data) {
-      return (data.plan == 'monthly' && data.durationDays == 30 && data.amount == 299)
-        || (data.plan == 'half_yearly' && data.durationDays == 180 && data.amount == 1499)
-        || (data.plan == 'yearly' && data.durationDays == 365 && data.amount == 2499);
-    }
-
     function isOptionalTimestamp(data, field) {
       return !(field in data) || data[field] == null || data[field] is timestamp;
     }
@@ -216,14 +214,45 @@ service cloud.firestore {
         && isValidId(data.sellerUid)
         && isValidString(data.sellerEmail, 3, 200)
         && isValidString(data.sellerName, 1, 120)
-        && isValidString(data.phone, 6, 30)
-        && isValidSubscriptionPlan(data)
+        && isValidString(data.phone, 4, 30)
+        && data.plan in ['monthly', 'half_yearly', 'yearly', 'custom']
+        && data.amount is number && data.amount >= 0 && data.amount <= 1000000
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
         && data.paymentMethod in ['bkash', 'nagad', 'rocket']
-        && isValidString(data.trxId, 4, 80)
+        && isValidString(data.trxId, 1, 80)
         && data.status in ['pending', 'active', 'expired', 'rejected']
         && isOptionalTimestamp(data, 'startedAt')
         && isOptionalTimestamp(data, 'expiresAt')
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasOnly([
+          'bkashNumber',
+          'nagadNumber',
+          'rocketNumber',
+          'whatsappNumber',
+          'appUrl',
+          'monthlyPrice',
+          'monthlyDays',
+          'halfYearlyPrice',
+          'halfYearlyDays',
+          'yearlyPrice',
+          'yearlyDays',
+          'updatedAt'
+        ])
+        && isOptionalString(data, 'bkashNumber', 80)
+        && isOptionalString(data, 'nagadNumber', 80)
+        && isOptionalString(data, 'rocketNumber', 80)
+        && isOptionalString(data, 'whatsappNumber', 40)
+        && isOptionalString(data, 'appUrl', 300)
+        && isOptionalNumberRange(data, 'monthlyPrice', 0, 1000000)
+        && isOptionalNumberRange(data, 'monthlyDays', 1, 3650)
+        && isOptionalNumberRange(data, 'halfYearlyPrice', 0, 1000000)
+        && isOptionalNumberRange(data, 'halfYearlyDays', 1, 3650)
+        && isOptionalNumberRange(data, 'yearlyPrice', 0, 1000000)
+        && isOptionalNumberRange(data, 'yearlyDays', 1, 3650)
         && data.updatedAt is timestamp;
     }
 
@@ -289,7 +318,7 @@ service cloud.firestore {
             incoming().ownerUid == existing().ownerUid
             && existing().ownerUid == request.auth.uid
             && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'description', 'upazila', 'address', 'phone', 'logoUrl', 'coverUrl', 'lat', 'lng', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'description', 'upazila', 'address', 'phone', 'whatsapp', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'logoUrl', 'coverUrl', 'lat', 'lng', 'updatedAt'])
           )
         );
       allow delete: if isValidId(shopId) && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
@@ -420,7 +449,18 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
-    // ---- Subscriptions (Seller creates pending, Admin approves/updates) ----
+    // ---- Platform Settings (Public read, Admin-only write) ----
+    match /settings/{settingId} {
+      allow get: if settingId == 'platform';
+      allow list: if isAdmin();
+      allow create, update: if settingId == 'platform'
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---- Subscriptions (Seller creates pending, Admin approves/customizes) ----
     match /subscriptions/{subId} {
       allow get: if isValidId(subId) && isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
@@ -428,13 +468,18 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidSubscription(incoming())
         && incoming().id == subId
-        && incoming().sellerUid == request.auth.uid
-        && incoming().sellerEmail == request.auth.token.email
-        && incoming().status == 'pending'
-        && (!('startedAt' in incoming()) || incoming().startedAt == null)
-        && (!('expiresAt' in incoming()) || incoming().expiresAt == null)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().sellerUid == request.auth.uid
+            && incoming().sellerEmail == request.auth.token.email
+            && incoming().status == 'pending'
+            && (!('startedAt' in incoming()) || incoming().startedAt == null)
+            && (!('expiresAt' in incoming()) || incoming().expiresAt == null)
+          )
+        );
       allow update: if isValidId(subId)
         && isAdmin()
         && isValidSubscription(incoming())
