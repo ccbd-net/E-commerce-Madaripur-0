@@ -108,7 +108,7 @@ export const Header: React.FC<Props> = ({
           type="button"
           onClick={() => onNavigate('home')}
           className="flex items-center shrink-0 focus:outline-none"
-          aria-label="E-commerce Madaripur Home"
+          aria-label="Madaripur-E-Commerce Home"
         >
           <BrandLogo />
         </button>

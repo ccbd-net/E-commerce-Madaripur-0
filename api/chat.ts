@@ -29,8 +29,8 @@ export default async function handler(req: { method?: string; body?: Record<stri
 
     const systemInstruction =
       lang === 'bn'
-        ? 'আপনি E-commerce Madaripur-এর শপিং অ্যাসিস্ট্যান্ট। সংক্ষিপ্ত ও ভদ্র বাংলায় উত্তর দিন। ডেলিভারি ফি: সদর ৳40, শিবচর ৳60, রাজৈর ৳60, কালকিনি ৳60, ডাসার ৳70।'
-        : 'You are the shopping assistant for E-commerce Madaripur. Reply concisely in English. Delivery fees: Sadar ৳40, Shibchar ৳60, Rajoir ৳60, Kalkini ৳60, Dasar ৳70.';
+        ? 'আপনি Madaripur-E-Commerce (মাদারীপুর অনলাইন মার্কেটপ্লেস)-এর শপিং অ্যাসিস্ট্যান্ট। সংক্ষিপ্ত ও ভদ্র বাংলায় উত্তর দিন। ডেলিভারি ফি: সদর ৳40, শিবচর ৳60, রাজৈর ৳60, কালকিনি ৳60, ডাসার ৳70।'
+        : 'You are the shopping assistant for Madaripur-E-Commerce (মাদারীপুর অনলাইন মার্কেটপ্লেস). Reply concisely in English. Delivery fees: Sadar ৳40, Shibchar ৳60, Rajoir ৳60, Kalkini ৳60, Dasar ৳70.';
 
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 8000)

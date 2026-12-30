@@ -12,12 +12,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        useCredentials: true,
+        manifestFilename: 'manifest.webmanifest',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'E-commerce Madaripur',
+          name: 'Madaripur-E-Commerce',
           short_name: 'Madaripur',
-          description: 'মাদারীপুরের অনলাইন মার্কেটপ্লেস — All 5 Upazilas multi-vendor shopping app.',
+          description: 'মাদারীপুর অনলাইন মার্কেটপ্লেস — All 5 Upazilas multi-vendor shopping app.',
           theme_color: '#F85606',
           background_color: '#EFF0F5',
           display: 'standalone',
@@ -48,6 +50,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           runtimeCaching: [
             {
@@ -81,8 +84,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
+          suppressWarnings: true,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
@@ -114,7 +118,8 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: false,
+      hmr: false as const,
+      ws: false as const,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

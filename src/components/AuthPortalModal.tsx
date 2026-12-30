@@ -31,7 +31,7 @@ import {
 } from '../lib/types';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
-export type AuthPortalTab = 'customer' | 'seller' | 'install';
+export type AuthPortalTab = 'customer' | 'seller' | 'admin' | 'install';
 
 interface SubscriptionFormProps {
   lang: Language;
@@ -266,6 +266,8 @@ interface Props {
   fromQrInstall?: boolean;
   user: UserProfile | null;
   authLoading: boolean;
+  authError?: string | null;
+  onClearAuthError?: () => void;
   mySubscription: SellerSubscription | null;
   hasActiveSubscription: boolean;
   onClose: () => void;
@@ -286,6 +288,8 @@ export const AuthPortalModal: React.FC<Props> = ({
   fromQrInstall = false,
   user,
   authLoading,
+  authError = null,
+  onClearAuthError,
   mySubscription,
   hasActiveSubscription,
   onClose,
@@ -298,6 +302,9 @@ export const AuthPortalModal: React.FC<Props> = ({
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>('half_yearly');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [hostCopied, setHostCopied] = useState(false);
+
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
@@ -342,7 +349,7 @@ export const AuthPortalModal: React.FC<Props> = ({
     if (!qrDataUrl) return;
     const link = document.createElement('a');
     link.href = qrDataUrl;
-    link.download = 'ecommerce-madaripur-install-qr.png';
+    link.download = 'madaripur-e-commerce-install-qr.png';
     link.click();
   };
 
@@ -353,10 +360,10 @@ export const AuthPortalModal: React.FC<Props> = ({
         <div className="bg-[#0F172A] text-white px-4 py-3.5 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold leading-tight">
-              {t(lang, 'ই-কমার্স মাদারীপুর — লগইন ও অ্যাপ', 'E-commerce Madaripur — Login & App')}
+              Madaripur-E-Commerce
             </h3>
             <p className="text-[11px] text-slate-300 mt-0.5">
-              {t(lang, 'ক্রেতা, সেলার ও PWA ইনস্টল পোর্টাল', 'Customer, Seller & PWA Install Portal')}
+              {t(lang, 'মাদারীপুর অনলাইন মার্কেটপ্লেস · লগইন ও অ্যাপ', 'মাদারীপুর অনলাইন মার্কেটপ্লেস · Login & App')}
             </p>
           </div>
           <button
@@ -369,12 +376,15 @@ export const AuthPortalModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* 3 Clean Tabs */}
-        <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 p-1 gap-1">
+        {/* 4 Clean Mobile-Friendly Tabs */}
+        <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-50 p-1 gap-1">
           <button
             type="button"
-            onClick={() => setTab('customer')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold transition-colors ${
+            onClick={() => {
+              setTab('customer');
+              onClearAuthError?.();
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 px-1 text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
               tab === 'customer'
                 ? 'bg-[#F85606] text-white shadow-sm'
                 : 'text-slate-700 hover:bg-white'
@@ -385,8 +395,11 @@ export const AuthPortalModal: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() => setTab('seller')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold transition-colors ${
+            onClick={() => {
+              setTab('seller');
+              onClearAuthError?.();
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 px-1 text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
               tab === 'seller'
                 ? 'bg-[#F85606] text-white shadow-sm'
                 : 'text-slate-700 hover:bg-white'
@@ -397,19 +410,65 @@ export const AuthPortalModal: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() => setTab('install')}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold transition-colors ${
+            onClick={() => {
+              setTab('admin');
+              onClearAuthError?.();
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 px-1 text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
+              tab === 'admin'
+                ? 'bg-[#0F172A] text-white shadow-sm'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>{t(lang, 'অ্যাডমিন', 'Admin')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('install');
+              onClearAuthError?.();
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 px-1 text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
               tab === 'install'
                 ? 'bg-[#0F172A] text-white shadow-sm'
                 : 'text-slate-700 hover:bg-white'
             }`}
           >
             <QrCode className="h-3.5 w-3.5 shrink-0" />
-            <span>{t(lang, 'অ্যাপ ইনস্টল', 'Install PWA')}</span>
+            <span>{t(lang, 'ইনস্টল', 'Install')}</span>
           </button>
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+          {authError && tab !== 'install' && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-2">
+              <p className="font-bold leading-relaxed break-words">{authError}</p>
+              {authError.includes('Authorized Domains') && currentHost && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(currentHost);
+                      setHostCopied(true);
+                      setTimeout(() => setHostCopied(false), 2000);
+                    } catch {
+                      // ignore clipboard error
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-rose-300 px-2.5 py-1.5 text-[11px] font-bold text-rose-900 hover:bg-rose-100"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>
+                    {hostCopied
+                      ? t(lang, 'ডোমেইন কপি হয়েছে!', 'Domain copied!')
+                      : t(lang, `ডোমেইন কপি করুন`, `Copy domain`)}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* BUYER / CUSTOMER TAB */}
           {tab === 'customer' && (
             <div className="space-y-4">
@@ -504,6 +563,15 @@ export const AuthPortalModal: React.FC<Props> = ({
                       {t(lang, 'লাইভ অর্ডার ট্র্যাকিং ও ডিজিটাল ক্যাশ মেমো', 'Live order tracking & digital cash memo')}
                     </li>
                   </ul>
+
+                  <button
+                    type="button"
+                    onClick={() => setTab('install')}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 py-2 text-xs font-bold text-[#0F172A] transition-colors"
+                  >
+                    <QrCode className="h-3.5 w-3.5 text-[#F85606]" />
+                    <span>{t(lang, 'অ্যাপ ইনস্টল ও QR কোড দেখুন', 'Open App Install & QR Code')}</span>
+                  </button>
                 </>
               )}
             </div>
@@ -630,6 +698,111 @@ export const AuthPortalModal: React.FC<Props> = ({
                     )}
                     className="w-full !py-3 !text-xs shadow-sm"
                   />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ADMIN TAB */}
+          {tab === 'admin' && (
+            <div className="space-y-4">
+              {user?.role === 'admin' ? (
+                <div className="rounded-xl bg-[#0F172A] text-white p-4 space-y-3 text-center">
+                  <ShieldCheck className="h-10 w-10 text-[#F85606] mx-auto" />
+                  <div>
+                    <h4 className="text-sm font-bold">
+                      {t(lang, 'Super Admin লগইন সফল!', 'Super Admin Verified!')}
+                    </h4>
+                    <p className="text-xs text-slate-300 mt-0.5 truncate">{user.email}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onNavigate('admin');
+                      }}
+                      className="rounded-lg bg-[#F85606] hover:bg-[#D04100] py-2.5 text-xs font-bold text-white"
+                    >
+                      {t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onNavigate('seller');
+                      }}
+                      className="rounded-lg bg-white/15 hover:bg-white/25 py-2.5 text-xs font-bold text-white"
+                    >
+                      {t(lang, 'সেলার প্যানেল', 'Seller Panel')}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSignOut();
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 py-2 text-xs font-bold text-rose-100"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    {t(lang, 'লগআউট', 'Logout')}
+                  </button>
+                </div>
+              ) : user ? (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3 text-center">
+                  <ShieldCheck className="h-9 w-9 text-rose-600 mx-auto" />
+                  <h4 className="text-sm font-bold text-rose-900">
+                    {t(lang, 'অ্যাডমিন অ্যাক্সেস অনুমোদিত নয়', 'Admin Access Restricted')}
+                  </h4>
+                  <p className="text-xs text-rose-800 leading-relaxed">
+                    {t(
+                      lang,
+                      `আপনি বর্তমানে ${user.email} দিয়ে লগইন আছেন। কেবল অনুমোদিত Super Admin অ্যাকাউন্ট অ্যাডমিন প্যানেলে প্রবেশ করতে পারবেন।`,
+                      `Signed in as ${user.email}. Only the authorized Super Admin account can access the Admin Panel.`
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 text-white py-2.5 text-xs font-bold"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    {t(lang, 'লগআউট করে অন্য Gmail দিন', 'Sign out & switch Gmail')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="text-center space-y-1.5">
+                    <div className="mx-auto h-12 w-12 rounded-2xl bg-[#0F172A] text-[#F85606] flex items-center justify-center">
+                      <ShieldCheck className="h-6 w-6" />
+                    </div>
+                    <h4 className="text-base font-bold text-[#0F172A]">
+                      {t(lang, 'Super Admin লগইন', 'Super Admin Sign-In')}
+                    </h4>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {t(
+                        lang,
+                        'সাবস্ক্রিপশন অনুমোদন, সেলার, পণ্য ও ক্যাটাগরি পরিচালনার জন্য অনুমোদিত Admin Gmail দিয়ে লগইন করুন।',
+                        'Sign in with the authorized Super Admin Gmail to manage subscriptions, sellers, products & categories.'
+                      )}
+                    </p>
+                  </div>
+
+                  <GoogleSignInButton
+                    onClick={onSignIn}
+                    loading={authLoading}
+                    label={t(lang, 'Admin Gmail দিয়ে লগইন করুন', 'Continue with Admin Gmail')}
+                    className="w-full !py-3 !text-sm shadow-sm"
+                  />
+
+                  <p className="text-[11px] text-center text-slate-500">
+                    {t(
+                      lang,
+                      'নিরাপত্তার জন্য অন্য কোনো Gmail অ্যাকাউন্টকে অ্যাডমিন অ্যাক্সেস দেওয়া হয় না।',
+                      'For security, only the verified Super Admin account receives Admin access.'
+                    )}
+                  </p>
                 </>
               )}
             </div>

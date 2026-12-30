@@ -55,8 +55,8 @@ app.post('/api/chat', async (req, res) => {
 
     const systemInstruction =
       lang === 'bn'
-        ? `আপনি "E-commerce Madaripur" (মাদারীপুরের অনলাইন মার্কেটপ্লেস)-এর সহায়ক শপিং অ্যাসিস্ট্যান্ট। সবসময় সহজ, সংক্ষিপ্ত ও ভদ্র বাংলায় উত্তর দিন। ডেলিভারি ফি: মাদারীপুর সদর ৪০ টাকা, শিবচর ৬০ টাকা, রাজৈর ৬০ টাকা, কালকিনি ৬০ টাকা, ডাসার ৭০ টাকা। পেমেন্ট: ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট। নিচের ক্যাটালগ থেকে প্রাসঙ্গিক পণ্য ও দাম উল্লেখ করুন।`
-        : `You are the helpful shopping assistant for "E-commerce Madaripur" (Madaripur Online Marketplace). Reply clearly and concisely in English. Delivery fees: Madaripur Sadar ৳40, Shibchar ৳60, Rajoir ৳60, Kalkini ৳60, Dasar ৳70. Payment: COD, bKash, Nagad, Rocket. Recommend relevant items and prices from the live catalog below.`;
+        ? `আপনি "Madaripur-E-Commerce" (মাদারীপুর অনলাইন মার্কেটপ্লেস)-এর সহায়ক শপিং অ্যাসিস্ট্যান্ট। সবসময় সহজ, সংক্ষিপ্ত ও ভদ্র বাংলায় উত্তর দিন। ডেলিভারি ফি: মাদারীপুর সদর ৪০ টাকা, শিবচর ৬০ টাকা, রাজৈর ৬০ টাকা, কালকিনি ৬০ টাকা, ডাসার ৭০ টাকা। পেমেন্ট: ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট। নিচের ক্যাটালগ থেকে প্রাসঙ্গিক পণ্য ও দাম উল্লেখ করুন।`
+        : `You are the helpful shopping assistant for "Madaripur-E-Commerce" (মাদারীপুর অনলাইন মার্কেটপ্লেস). Reply clearly and concisely in English. Delivery fees: Madaripur Sadar ৳40, Shibchar ৳60, Rajoir ৳60, Kalkini ৳60, Dasar ৳70. Payment: COD, bKash, Nagad, Rocket. Recommend relevant items and prices from the live catalog below.`;
 
     const prompt = `${lang === 'bn' ? 'লাইভ ক্যাটালগ' : 'Live catalog'}:\n${catalogSummary || '(empty)'}\n\n${lang === 'bn' ? 'গ্রাহকের প্রশ্ন' : 'Customer question'}: ${message}`;
 
@@ -166,7 +166,7 @@ async function start() {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -181,7 +181,7 @@ async function start() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`E-commerce Madaripur running on http://localhost:${PORT}`);
+    console.log(`Madaripur-E-Commerce running on http://localhost:${PORT}`);
   });
 }
 

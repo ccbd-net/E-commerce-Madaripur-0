@@ -23,8 +23,8 @@ export const AssistantDrawer: React.FC<Props> = ({ lang, products, onClose }) =>
       role: 'assistant',
       text: t(
         lang,
-        'আসসালামু আলাইকুম! আমি E-commerce Madaripur শপিং অ্যাসিস্ট্যান্ট। পণ্য, দাম, ডেলিভারি চার্জ বা পেমেন্ট নিয়ে যেকোনো প্রশ্ন করুন।',
-        'Hello! I am the E-commerce Madaripur shopping assistant. Ask me about products, prices, Upazila delivery fees, or payment methods.'
+        'আসসালামু আলাইকুম! আমি Madaripur-E-Commerce শপিং অ্যাসিস্ট্যান্ট। পণ্য, দাম, ডেলিভারি চার্জ বা পেমেন্ট নিয়ে যেকোনো প্রশ্ন করুন।',
+        'Hello! I am the Madaripur-E-Commerce shopping assistant. Ask me about products, prices, Upazila delivery fees, or payment methods.'
       ),
     },
   ]);

@@ -43,8 +43,8 @@ export const CashMemoModal: React.FC<Props> = ({ lang, order, onClose }) => {
           {/* Brand Header */}
           <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b-2 border-[#F85606]">
             <div>
-              <h2 className="text-xl font-extrabold text-[#F85606]">E-commerce Madaripur</h2>
-              <p className="text-xs text-slate-600">মাদারীপুরের অনলাইন মার্কেটপ্লেস · Madaripur, Bangladesh</p>
+              <h2 className="text-xl font-extrabold text-[#F85606]">Madaripur-E-Commerce</h2>
+              <p className="text-xs text-slate-600">মাদারীপুর অনলাইন মার্কেটপ্লেস · Madaripur, Bangladesh</p>
             </div>
             <div className="text-left sm:text-right text-xs">
               <p className="font-mono font-bold text-[#0F172A] text-sm">#{order.orderNumber}</p>
@@ -130,8 +130,8 @@ export const CashMemoModal: React.FC<Props> = ({ lang, order, onClose }) => {
           <p className="text-center text-[11px] text-slate-500 pt-4 border-t border-slate-100">
             {t(
               lang,
-              'E-commerce Madaripur থেকে কেনাকাটার জন্য ধন্যবাদ! যেকোনো সহায়তার জন্য হেল্প সেকশনে যোগাযোগ করুন।',
-              'Thank you for shopping with E-commerce Madaripur! Visit Help for order support.'
+              'Madaripur-E-Commerce থেকে কেনাকাটার জন্য ধন্যবাদ! যেকোনো সহায়তার জন্য হেল্প সেকশনে যোগাযোগ করুন।',
+              'Thank you for shopping with Madaripur-E-Commerce! Visit Help for order support.'
             )}
           </p>
         </div>

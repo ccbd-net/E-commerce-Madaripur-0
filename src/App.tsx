@@ -121,6 +121,7 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
@@ -383,9 +384,11 @@ export default function App() {
 
   const handleSignIn = async () => {
     setAuthLoading(true);
+    setAuthError(null);
     try {
       const res = await signInWithGoogle();
       if (!res.redirected) {
+        setAuthError(null);
         showToast(t(lang, 'সফলভাবে লগইন হয়েছে!', 'Signed in successfully!'));
       }
     } catch (err) {
@@ -394,60 +397,56 @@ export default function App() {
           ? String((err as { code?: string }).code)
           : '';
       console.error('Google sign-in error:', err);
+      let msg = '';
       if (code === 'auth/unauthorized-domain') {
-        showToast(
-          t(
-            lang,
-            'এই ডোমেইনটি Firebase Authorized Domains-এ যুক্ত করা হয়নি।',
-            'This domain is not in Firebase Authorized Domains yet.'
-          )
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        msg = t(
+          lang,
+          `Firebase Authorized Domains-এ "${host}" ডোমেইনটি যুক্ত করুন।`,
+          `Add "${host}" to Firebase Authorized Domains.`
         );
       } else if (code === 'auth/popup-blocked') {
-        showToast(
-          t(
-            lang,
-            'ব্রাউজার পপ-আপ ব্লক করেছে। Chrome/Safari-তে খুলে পপ-আপ অনুমতি দিন।',
-            'Popup blocked by browser. Open in Chrome/Safari and allow popups.'
-          )
+        msg = t(
+          lang,
+          'ব্রাউজার পপ-আপ ব্লক করেছে। Chrome-এ খুলে পপ-আপ অনুমতি দিন।',
+          'Popup blocked by browser. Open in Chrome and allow popups.'
         );
       } else if (code === 'auth/operation-not-allowed') {
-        showToast(
-          t(
-            lang,
-            'Firebase Console-এ Google Sign-In চালু করুন।',
-            'Enable Google Sign-In in Firebase Console.'
-          )
+        msg = t(
+          lang,
+          'Firebase Console-এ Google Sign-In চালু করুন।',
+          'Enable Google Sign-In in Firebase Console.'
         );
       } else if (code === 'auth/network-request-failed') {
-        showToast(
-          t(
-            lang,
-            'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
-            'Network error. Please check your internet connection.'
-          )
+        msg = t(
+          lang,
+          'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
+          'Network error. Please check your internet connection.'
         );
       } else if (code === 'auth/user-disabled') {
-        showToast(
-          t(
-            lang,
-            'এই অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।',
-            'This account has been disabled.'
-          )
+        msg = t(
+          lang,
+          'এই অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।',
+          'This account has been disabled.'
         );
       } else if (
         code === 'auth/popup-closed-by-user' ||
         code === 'auth/cancelled-popup-request'
       ) {
-        showToast(t(lang, 'লগইন বাতিল করা হয়েছে।', 'Sign-in popup was closed.'));
+        msg = t(
+          lang,
+          'লগইন পপ-আপ বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।',
+          'Sign-in popup was closed. Please try again.'
+        );
       } else {
-        showToast(
-          t(
-            lang,
-            `লগইন হয়নি (${code || 'error'})। আবার চেষ্টা করুন।`,
-            `Sign-in failed (${code || 'error'}). Please retry.`
-          )
+        msg = t(
+          lang,
+          `লগইন হয়নি (${code || 'error'})। আবার চেষ্টা করুন।`,
+          `Sign-in failed (${code || 'error'}). Please retry.`
         );
       }
+      setAuthError(msg);
+      showToast(msg);
     } finally {
       setAuthLoading(false);
     }
@@ -1414,9 +1413,9 @@ export default function App() {
           <footer className="hidden md:block bg-[#0F172A] text-slate-300 text-xs py-6 px-4 mt-8 no-print">
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="font-bold text-white text-sm">E-commerce Madaripur</p>
+                <p className="font-bold text-white text-sm">Madaripur-E-Commerce</p>
                 <p className="text-slate-400 mt-0.5">
-                  মাদারীপুরের অনলাইন মার্কেটপ্লেস · Sadar, Shibchar, Rajoir, Kalkini & Dasar
+                  মাদারীপুর অনলাইন মার্কেটপ্লেস · Sadar, Shibchar, Rajoir, Kalkini & Dasar
                 </p>
               </div>
               <div className="flex items-center gap-4">
@@ -1458,7 +1457,7 @@ export default function App() {
 
           {/* Toast */}
           {toast && (
-            <div className="fixed top-28 right-4 z-50 rounded-lg bg-[#0F172A] text-white px-4 py-2.5 text-xs font-bold shadow-xl no-print">
+            <div className="fixed top-4 right-4 left-4 sm:left-auto z-[70] rounded-lg bg-[#0F172A] text-white px-4 py-2.5 text-xs font-bold shadow-xl no-print text-center sm:text-left">
               {toast}
             </div>
           )}
@@ -1574,11 +1573,14 @@ export default function App() {
               fromQrInstall={fromQrInstall}
               user={user}
               authLoading={authLoading}
+              authError={authError}
+              onClearAuthError={() => setAuthError(null)}
               mySubscription={mySubscription}
               hasActiveSubscription={hasActiveSubscription}
               onClose={() => {
                 setAuthPortalOpen(false);
                 setFromQrInstall(false);
+                setAuthError(null);
               }}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
