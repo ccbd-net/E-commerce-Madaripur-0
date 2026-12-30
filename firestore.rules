@@ -199,6 +199,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSubscriptionPlan(data) {
+      return (data.plan == 'monthly' && data.durationDays == 30 && data.amount == 299)
+        || (data.plan == 'half_yearly' && data.durationDays == 180 && data.amount == 1499)
+        || (data.plan == 'yearly' && data.durationDays == 365 && data.amount == 2499);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['id', 'sellerUid', 'sellerEmail', 'sellerName', 'phone', 'plan', 'amount', 'durationDays', 'paymentMethod', 'trxId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'sellerUid', 'sellerEmail', 'sellerName', 'phone', 'plan', 'amount', 'durationDays', 'paymentMethod', 'trxId', 'status', 'startedAt', 'expiresAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.sellerUid)
+        && isValidString(data.sellerEmail, 3, 200)
+        && isValidString(data.sellerName, 1, 120)
+        && isValidString(data.phone, 6, 30)
+        && isValidSubscriptionPlan(data)
+        && data.paymentMethod in ['bkash', 'nagad', 'rocket']
+        && isValidString(data.trxId, 4, 80)
+        && data.status in ['pending', 'active', 'expired', 'rejected']
+        && isOptionalTimestamp(data, 'startedAt')
+        && isOptionalTimestamp(data, 'expiresAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---- Test Connection ----
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -391,6 +419,30 @@ service cloud.firestore {
         && incoming().actorEmail == request.auth.token.email
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+    // ---- Subscriptions (Seller creates pending, Admin approves/updates) ----
+    match /subscriptions/{subId} {
+      allow get: if isValidId(subId) && isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().sellerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(subId)
+        && isVerifiedUser()
+        && isValidSubscription(incoming())
+        && incoming().id == subId
+        && incoming().sellerUid == request.auth.uid
+        && incoming().sellerEmail == request.auth.token.email
+        && incoming().status == 'pending'
+        && (!('startedAt' in incoming()) || incoming().startedAt == null)
+        && (!('expiresAt' in incoming()) || incoming().expiresAt == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().id == existing().id
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(subId) && isAdmin();
     }
   }
 }

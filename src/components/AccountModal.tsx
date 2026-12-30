@@ -2,6 +2,7 @@ import React from 'react';
 import {
   HelpCircle,
   LogOut,
+  QrCode,
   ShieldCheck,
   Store,
   Truck,
@@ -21,6 +22,7 @@ interface Props {
   onSignOut: () => void;
   onNavigate: (view: ActiveView) => void;
   onBecomeSeller: () => void;
+  onOpenInstallQR: () => void;
 }
 
 export const AccountModal: React.FC<Props> = ({
@@ -32,6 +34,7 @@ export const AccountModal: React.FC<Props> = ({
   onSignOut,
   onNavigate,
   onBecomeSeller,
+  onOpenInstallQR,
 }) => {
   const roleLabel =
     user?.role === 'admin'
@@ -144,6 +147,18 @@ export const AccountModal: React.FC<Props> = ({
             >
               <HelpCircle className="h-4 w-4 text-slate-500" />
               {t(lang, 'সাহায্য ও ডেলিভারি তথ্য', 'Help & Delivery Info')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenInstallQR();
+              }}
+              className="w-full flex items-center gap-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-[#0F172A]"
+            >
+              <QrCode className="h-4 w-4 text-[#F85606]" />
+              {t(lang, 'QR কোড ও অ্যাপ ইনস্টল', 'QR Code & Install App')}
             </button>
 
             <PWAInstallButton lang={lang} variant="panel" />

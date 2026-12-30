@@ -181,6 +181,42 @@ export interface AuditLog {
   createdAt?: string | unknown;
 }
 
+export type SubscriptionPlanId = 'monthly' | 'half_yearly' | 'yearly';
+
+export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'rejected';
+
+export interface SubscriptionPlanInfo {
+  id: SubscriptionPlanId;
+  nameBn: string;
+  nameEn: string;
+  durationBn: string;
+  durationEn: string;
+  durationDays: number;
+  price: number;
+  badgeBn?: string;
+  badgeEn?: string;
+  featuresBn: string[];
+  featuresEn: string[];
+}
+
+export interface SellerSubscription {
+  id: string;
+  sellerUid: string;
+  sellerEmail: string;
+  sellerName: string;
+  phone: string;
+  plan: SubscriptionPlanId;
+  amount: number;
+  durationDays: number;
+  paymentMethod: Exclude<PaymentMethod, 'cod'>;
+  trxId: string;
+  status: SubscriptionStatus;
+  startedAt?: string | unknown;
+  expiresAt?: string | unknown;
+  createdAt?: string | unknown;
+  updatedAt?: string | unknown;
+}
+
 export interface VerifiedOrderPlan {
   verified: boolean;
   source: string;

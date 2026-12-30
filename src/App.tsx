@@ -10,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -18,6 +19,7 @@ import { Bot } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AssistantDrawer } from './components/AssistantDrawer';
+import { AuthPortalModal, AuthPortalTab } from './components/AuthPortalModal';
 import { BottomNav } from './components/BottomNav';
 import { CartDrawer } from './components/CartDrawer';
 import { CashMemoModal } from './components/CashMemoModal';
@@ -36,6 +38,7 @@ import {
   CATEGORIES as DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_SHOPS,
+  SUBSCRIPTION_PLAN_MAP,
   SUPER_ADMIN_EMAIL,
 } from './lib/constants';
 import {
@@ -59,10 +62,29 @@ import {
   PaymentMethod,
   Product,
   SellerOrder,
+  SellerSubscription,
   Shop,
+  SubscriptionPlanId,
+  SubscriptionStatus,
   UpazilaId,
   UserProfile,
 } from './lib/types';
+
+function parseExpiryMillis(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'string') {
+    const ms = Date.parse(val);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (typeof val === 'object') {
+    const obj = val as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === 'function') return obj.toMillis();
+    if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+  }
+  return 0;
+}
 
 function mergeById<T extends { id: string; status?: EntityStatus }>(
   defaults: T[],
@@ -106,6 +128,7 @@ export default function App() {
   const [remoteCategories, setRemoteCategories] = useState<CategoryInfo[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
+  const [subscriptions, setSubscriptions] = useState<SellerSubscription[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
@@ -123,6 +146,9 @@ export default function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [authPortalOpen, setAuthPortalOpen] = useState(false);
+  const [authPortalTab, setAuthPortalTab] = useState<AuthPortalTab>('customer');
+  const [fromQrInstall, setFromQrInstall] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedShop, setSelectedShop] = useState<Shop | null>(null);
   const [memoOrder, setMemoOrder] = useState<Order | null>(null);
@@ -154,6 +180,33 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
 
+  // Open Auth/Install portal directly when arriving from QR code or login link
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const installParam = params.get('install');
+      const viewParam = params.get('view');
+      const loginParam = params.get('login');
+
+      if (installParam === '1') {
+        setAuthPortalTab('install');
+        setFromQrInstall(true);
+        setAuthPortalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (viewParam === 'seller') {
+        setAuthPortalTab('seller');
+        setAuthPortalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (viewParam === 'login' || loginParam === '1') {
+        setAuthPortalTab('customer');
+        setAuthPortalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // ignore URL parsing issues
+    }
+  }, []);
+
   // Test Firestore connection on mount + load public catalog
   useEffect(() => {
     testConnection();
@@ -183,6 +236,7 @@ export default function App() {
         setUser(null);
         setOrders([]);
         setSellerOrders([]);
+        setSubscriptions([]);
         setAllUsers([]);
         setAuditLogs([]);
         setAuthReady(true);
@@ -280,6 +334,22 @@ export default function App() {
         )
       );
     }
+
+    // Seller subscriptions (Admin sees all, signed-in user sees own)
+    const subsQ =
+      role === 'admin'
+        ? query(collection(db, 'subscriptions'), limit(100))
+        : query(collection(db, 'subscriptions'), where('sellerUid', '==', uid), limit(20));
+    unsubs.push(
+      onSnapshot(
+        subsQ,
+        (snap) => {
+          const list = snap.docs.map((d) => ({ ...(d.data() as SellerSubscription), id: d.id }));
+          setSubscriptions(list.sort((a, b) => (b.id > a.id ? 1 : -1)));
+        },
+        (err) => console.warn('Subscriptions listener warning:', err.message)
+      )
+    );
 
     // Admin users & audit logs
     if (role === 'admin') {
@@ -384,6 +454,7 @@ export default function App() {
       setUser(null);
       setOrders([]);
       setSellerOrders([]);
+      setSubscriptions([]);
       setAllUsers([]);
       setAuditLogs([]);
       if (activeView === 'admin' || activeView === 'seller') {
@@ -392,6 +463,19 @@ export default function App() {
     });
     showToast(t(lang, 'সফলভাবে লগআউট হয়েছে।', 'Logged out cleanly.'));
   };
+
+  const openAuthPortal = (tab: AuthPortalTab = 'customer') => {
+    setAuthPortalTab(tab);
+    setAuthPortalOpen(true);
+  };
+
+  const mySubscription = uid
+    ? subscriptions.find((s) => s.sellerUid === uid) || null
+    : null;
+  const hasActiveSubscription =
+    user?.role === 'admin' ||
+    (mySubscription?.status === 'active' &&
+      parseExpiryMillis(mySubscription.expiresAt) > Date.now());
 
   const addToCart = (product: Product, qty = 1) => {
     setCart((prev) => {
@@ -958,6 +1042,101 @@ export default function App() {
     showToast(`${target.displayName} is now ${nextRole}`);
   };
 
+  const handleSubmitSubscription = async (data: {
+    plan: SubscriptionPlanId;
+    phone: string;
+    paymentMethod: Exclude<PaymentMethod, 'cod'>;
+    trxId: string;
+  }) => {
+    if (!user) throw new Error('Sign in required');
+    const planInfo = SUBSCRIPTION_PLAN_MAP[data.plan];
+    const subId = makeId('sub');
+    const payload = {
+      id: subId,
+      sellerUid: user.uid,
+      sellerEmail: user.email,
+      sellerName: user.displayName,
+      phone: data.phone,
+      plan: data.plan,
+      amount: planInfo.price,
+      durationDays: planInfo.durationDays,
+      paymentMethod: data.paymentMethod,
+      trxId: data.trxId,
+      status: 'pending' as SubscriptionStatus,
+      startedAt: null,
+      expiresAt: null,
+    };
+    await setDoc(doc(db, 'subscriptions', subId), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    setSubscriptions((prev) => [
+      { ...payload, createdAt: new Date().toISOString() },
+      ...prev.filter((s) => s.id !== subId),
+    ]);
+    await writeAudit(
+      'SUBMIT_SUBSCRIPTION',
+      'subscription',
+      subId,
+      `${user.email} -> ${data.plan} (${data.paymentMethod}: ${data.trxId})`
+    );
+    showToast(
+      t(
+        lang,
+        'সাবস্ক্রিপশন আবেদন জমা হয়েছে! অ্যাডমিন যাচাইয়ের পর চালু হবে।',
+        'Subscription request submitted! Waiting for Super Admin verification.'
+      )
+    );
+  };
+
+  const handleApproveSubscription = async (sub: SellerSubscription) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    const expiresDate = new Date(Date.now() + sub.durationDays * 86400000);
+    await updateDoc(doc(db, 'subscriptions', sub.id), {
+      status: 'active',
+      startedAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(expiresDate),
+      updatedAt: serverTimestamp(),
+    });
+    if (sub.sellerEmail.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+      try {
+        await updateDoc(doc(db, 'users', sub.sellerUid), {
+          role: 'seller',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('Seller role promotion skipped:', err);
+      }
+    }
+    await writeAudit(
+      'APPROVE_SUBSCRIPTION',
+      'subscription',
+      sub.id,
+      `${sub.sellerEmail} -> active (${sub.durationDays}d)`
+    );
+    showToast(
+      t(
+        lang,
+        `${sub.sellerName}-এর সেলার সাবস্ক্রিপশন চালু হয়েছে!`,
+        `Activated seller subscription for ${sub.sellerName}!`
+      )
+    );
+  };
+
+  const handleUpdateSubscriptionStatus = async (
+    sub: SellerSubscription,
+    status: SubscriptionStatus
+  ) => {
+    if (!user || user.role !== 'admin') throw new Error('Admin access required');
+    await updateDoc(doc(db, 'subscriptions', sub.id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAudit('UPDATE_SUBSCRIPTION', 'subscription', sub.id, `${sub.sellerEmail} -> ${status}`);
+    showToast(t(lang, `সাবস্ক্রিপশন স্ট্যাটাস আপডেট হয়েছে: ${status}`, `Subscription status: ${status}`));
+  };
+
   const handlePlaceOrder = async (payload: {
     customerName: string;
     customerPhone: string;
@@ -1084,8 +1263,7 @@ export default function App() {
 
   const handleBecomeSeller = () => {
     if (!user) {
-      setAccountOpen(true);
-      showToast(t(lang, 'সেলার অ্যাকাউন্ট খুলতে আগে Google দিয়ে লগইন করুন।', 'Sign in with Google to become a seller.'));
+      openAuthPortal('seller');
       return;
     }
     setActiveView('seller');
@@ -1129,7 +1307,7 @@ export default function App() {
             onNavigate={setActiveView}
             user={user}
             authLoading={authLoading}
-            onSignIn={handleSignIn}
+            onSignIn={() => openAuthPortal('customer')}
             onSignOut={handleSignOut}
             onOpenAccount={() => setAccountOpen(true)}
             onBecomeSeller={handleBecomeSeller}
@@ -1178,6 +1356,9 @@ export default function App() {
                 products={products}
                 sellerOrders={sellerOrders}
                 initialShopId={sellerPresetShopId}
+                mySubscription={mySubscription}
+                hasActiveSubscription={hasActiveSubscription}
+                onSubmitSubscription={handleSubmitSubscription}
                 onCreateShop={handleCreateShop}
                 onUpdateShop={handleUpdateShop}
                 onDeleteShop={handleDeleteShop}
@@ -1198,7 +1379,10 @@ export default function App() {
                 shops={shops}
                 products={products}
                 orders={orders}
+                subscriptions={subscriptions}
                 auditLogs={auditLogs}
+                onApproveSubscription={handleApproveSubscription}
+                onUpdateSubscriptionStatus={handleUpdateSubscriptionStatus}
                 onCreateShop={handleCreateShop}
                 onUpdateShop={handleUpdateShop}
                 onDeleteShop={handleDeleteShop}
@@ -1365,10 +1549,37 @@ export default function App() {
               user={user}
               authLoading={authLoading}
               onClose={() => setAccountOpen(false)}
-              onSignIn={handleSignIn}
+              onSignIn={() => {
+                setAccountOpen(false);
+                openAuthPortal('customer');
+              }}
               onSignOut={handleSignOut}
               onNavigate={setActiveView}
               onBecomeSeller={handleBecomeSeller}
+              onOpenInstallQR={() => {
+                setAccountOpen(false);
+                openAuthPortal('install');
+              }}
+            />
+          )}
+
+          {authPortalOpen && (
+            <AuthPortalModal
+              lang={lang}
+              initialTab={authPortalTab}
+              fromQrInstall={fromQrInstall}
+              user={user}
+              authLoading={authLoading}
+              mySubscription={mySubscription}
+              hasActiveSubscription={hasActiveSubscription}
+              onClose={() => {
+                setAuthPortalOpen(false);
+                setFromQrInstall(false);
+              }}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onNavigate={setActiveView}
+              onSubmitSubscription={handleSubmitSubscription}
             />
           )}
         </div>

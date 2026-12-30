@@ -12,20 +12,24 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DEMO_IMAGE_PRESETS, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
-import { formatBDT, getGoogleMapsDirectionsUrl, STATUS_LABELS, t } from '../lib/i18n';
+import { DEMO_IMAGE_PRESETS, SUBSCRIPTION_PLAN_MAP, UPAZILA_MAP, UPAZILAS } from '../lib/constants';
+import { formatBDT, formatTimestamp, getGoogleMapsDirectionsUrl, STATUS_LABELS, t } from '../lib/i18n';
 import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
   CategoryInfo,
   EntityStatus,
   Language,
   OrderStatus,
+  PaymentMethod,
   Product,
   SellerOrder,
+  SellerSubscription,
   Shop,
+  SubscriptionPlanId,
   UpazilaId,
   UserProfile,
 } from '../lib/types';
+import { SellerSubscriptionBox } from './AuthPortalModal';
 import { DeliveryMapModal, MadaripurLocationPicker } from './MapsComponents';
 
 interface Props {
@@ -36,6 +40,14 @@ interface Props {
   products: Product[];
   sellerOrders: SellerOrder[];
   initialShopId?: string;
+  mySubscription: SellerSubscription | null;
+  hasActiveSubscription: boolean;
+  onSubmitSubscription: (data: {
+    plan: SubscriptionPlanId;
+    phone: string;
+    paymentMethod: Exclude<PaymentMethod, 'cod'>;
+    trxId: string;
+  }) => Promise<void>;
   onCreateShop: (data: {
     name: string;
     nameBn: string;
@@ -100,6 +112,9 @@ export const SellerPanelView: React.FC<Props> = ({
   products,
   sellerOrders,
   initialShopId,
+  mySubscription,
+  hasActiveSubscription,
+  onSubmitSubscription,
   onCreateShop,
   onUpdateShop,
   onDeleteShop,
@@ -115,6 +130,7 @@ export const SellerPanelView: React.FC<Props> = ({
     : shops.filter((s) => s.ownerUid === user?.uid);
 
   const defaultCatId = categories[0]?.id || 'fashion';
+  const [subPlan, setSubPlan] = useState<SubscriptionPlanId>('half_yearly');
 
   // Strict shop selection — NEVER silently fall back to shops[0] when adding a product
   const [selectedShopId, setSelectedShopId] = useState<string>(initialShopId || '');
@@ -441,10 +457,41 @@ export const SellerPanelView: React.FC<Props> = ({
           <p className="text-sm text-slate-600">
             {t(
               lang,
-              'উপরের Google লগইন বাটনে ক্লিক করে আপনার সেলার অ্যাকাউন্ট তৈরি বা পরিচালনা করুন।',
-              'Use Google Sign-In in the header to open or manage your seller account.'
+              'উপরের লগইন বাটনে ক্লিক করে সেলার হিসেবে Gmail দিয়ে লগইন ও সাবস্ক্রিপশন নির্বাচন করুন।',
+              'Use the Login button above to sign in with Gmail and choose a Seller subscription plan.'
             )}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin && !hasActiveSubscription) {
+    return (
+      <div className="max-w-lg mx-auto px-3 sm:px-4 py-8 pb-24 md:pb-12">
+        <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm space-y-4 border border-slate-200">
+          <div className="text-center space-y-1">
+            <Store className="h-10 w-10 text-[#F85606] mx-auto" />
+            <h2 className="text-lg font-bold text-[#0F172A]">
+              {t(lang, 'সেলার সাবস্ক্রিপশন সক্রিয় করুন', 'Activate Seller Subscription')}
+            </h2>
+            <p className="text-xs text-slate-600">
+              {t(
+                lang,
+                'সেলার প্যানেল ব্যবহার ও পণ্য বিক্রি শুরু করতে মাসিক, ৬ মাস অথবা ১ বছর মেয়াদ নির্বাচন করুন।',
+                'Select a Monthly, 6-Month, or Yearly plan to unlock your Seller Panel.'
+              )}
+            </p>
+          </div>
+          <SellerSubscriptionBox
+            lang={lang}
+            selectedPlan={subPlan}
+            onSelectPlan={setSubPlan}
+            user={user}
+            latestSubscription={mySubscription}
+            isActive={hasActiveSubscription}
+            onSubmitSubscription={onSubmitSubscription}
+          />
         </div>
       </div>
     );
@@ -467,6 +514,19 @@ export const SellerPanelView: React.FC<Props> = ({
             )}
           </p>
         </div>
+        {!isAdmin && mySubscription && (
+          <div className="rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-3 py-1.5 text-xs text-emerald-100">
+            <span className="font-bold">
+              {lang === 'bn'
+                ? SUBSCRIPTION_PLAN_MAP[mySubscription.plan]?.nameBn
+                : SUBSCRIPTION_PLAN_MAP[mySubscription.plan]?.nameEn}
+            </span>
+            <span className="mx-1.5">·</span>
+            <span>
+              {t(lang, 'মেয়াদ:', 'Expires:')} {formatTimestamp(mySubscription.expiresAt)}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Create Shop form when seller has no shop yet */}

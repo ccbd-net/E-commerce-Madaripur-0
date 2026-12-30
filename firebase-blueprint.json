@@ -155,6 +155,29 @@
       },
       "required": ["id", "nameBn", "nameEn", "status", "createdAt", "updatedAt"]
     },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Seller subscription plan request and active expiry tracking (monthly, 6 months, 1 year).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "plan": { "type": "string", "enum": ["monthly", "half_yearly", "yearly"] },
+        "amount": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["bkash", "nagad", "rocket"] },
+        "trxId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "active", "expired", "rejected"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sellerUid", "sellerEmail", "sellerName", "phone", "plan", "amount", "durationDays", "paymentMethod", "trxId", "status", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Read-only startup connection check sentinel.",
@@ -172,6 +195,10 @@
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
       "description": "Marketplace categories with public read and admin-only write access."
+    },
+    "/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Seller subscription requests and active durations approved by Super Admin."
     },
     "/shops/{shopId}": {
       "schema": { "$ref": "#/entities/Shop" },

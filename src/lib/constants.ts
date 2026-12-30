@@ -1,4 +1,13 @@
-import { CategoryInfo, OrderStatus, Product, Shop, UpazilaId, UpazilaInfo } from './types';
+import {
+  CategoryInfo,
+  OrderStatus,
+  Product,
+  Shop,
+  SubscriptionPlanId,
+  SubscriptionPlanInfo,
+  UpazilaId,
+  UpazilaInfo,
+} from './types';
 
 // Bootstrapped sole Super Admin email (change here and in firestore.rules to transfer ownership)
 export const SUPER_ADMIN_EMAIL = 'zayembhuiya74@gmail.com';
@@ -59,6 +68,52 @@ export const PAYMENT_NUMBERS = {
   nagad: '01800-000000 (Personal / Send Money)',
   rocket: '01900-000000-1 (Personal / Send Money)',
 };
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlanInfo[] = [
+  {
+    id: 'monthly',
+    nameBn: 'মাসিক প্ল্যান',
+    nameEn: 'Monthly Plan',
+    durationBn: '১ মাস (৩০ দিন)',
+    durationEn: '1 Month (30 days)',
+    durationDays: 30,
+    price: 299,
+    featuresBn: ['আনলিমিটেড পণ্য আপলোড', 'অর্ডার ও GPS ডেলিভারি ম্যাপ'],
+    featuresEn: ['Unlimited product listings', 'Orders & GPS delivery map'],
+  },
+  {
+    id: 'half_yearly',
+    nameBn: '৬ মাস প্ল্যান',
+    nameEn: '6 Months Plan',
+    durationBn: '৬ মাস (১৮০ দিন)',
+    durationEn: '6 Months (180 days)',
+    durationDays: 180,
+    price: 1499,
+    badgeBn: 'জনপ্রিয়',
+    badgeEn: 'Popular',
+    featuresBn: ['মাসিক থেকে ৳295 সাশ্রয়', 'ফ্ল্যাশ সেলে অগ্রাধিকার'],
+    featuresEn: ['Save ৳295 vs monthly', 'Flash Sale priority'],
+  },
+  {
+    id: 'yearly',
+    nameBn: '১ বছর প্ল্যান',
+    nameEn: 'Yearly Plan',
+    durationBn: '১ বছর (৩৬৫ দিন)',
+    durationEn: '1 Year (365 days)',
+    durationDays: 365,
+    price: 2499,
+    badgeBn: 'সেরা ভ্যালু',
+    badgeEn: 'Best Value',
+    featuresBn: ['মাসিক থেকে ৳1,089 সাশ্রয়', 'ভেরিফায়েড সেলার ব্যাজ'],
+    featuresEn: ['Save ৳1,089 vs monthly', 'Verified seller badge'],
+  },
+];
+
+export const SUBSCRIPTION_PLAN_MAP: Record<SubscriptionPlanId, SubscriptionPlanInfo> =
+  SUBSCRIPTION_PLANS.reduce((acc, p) => {
+    acc[p.id] = p;
+    return acc;
+  }, {} as Record<SubscriptionPlanId, SubscriptionPlanInfo>);
 
 // Curated starter shops — intentionally WITHOUT fake street lat/lng coordinates.
 // Sellers or Admin can pin the real shop coordinates via Google Maps inside Seller Panel.

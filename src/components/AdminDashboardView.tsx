@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   ClipboardList,
+  CreditCard,
   FileText,
   FolderTree,
   HardDrive,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   DEMO_IMAGE_PRESETS,
+  SUBSCRIPTION_PLAN_MAP,
   SUPER_ADMIN_EMAIL,
   UPAZILA_MAP,
   UPAZILAS,
@@ -42,7 +44,9 @@ import {
   Order,
   OrderStatus,
   Product,
+  SellerSubscription,
   Shop,
+  SubscriptionStatus,
   UpazilaId,
   UserProfile,
 } from '../lib/types';
@@ -57,6 +61,7 @@ import { DeliveryMapModal } from './MapsComponents';
 
 type AdminTab =
   | 'overview'
+  | 'subscriptions'
   | 'approvals'
   | 'products'
   | 'categories'
@@ -73,7 +78,10 @@ interface Props {
   shops: Shop[];
   products: Product[];
   orders: Order[];
+  subscriptions: SellerSubscription[];
   auditLogs: AuditLog[];
+  onApproveSubscription: (sub: SellerSubscription) => Promise<void>;
+  onUpdateSubscriptionStatus: (sub: SellerSubscription, status: SubscriptionStatus) => Promise<void>;
   onCreateShop: (data: {
     name: string;
     nameBn: string;
@@ -159,7 +167,10 @@ export const AdminDashboardView: React.FC<Props> = ({
   shops,
   products,
   orders,
+  subscriptions,
   auditLogs,
+  onApproveSubscription,
+  onUpdateSubscriptionStatus,
   onCreateShop,
   onUpdateShop,
   onDeleteShop,
@@ -538,8 +549,11 @@ export const AdminDashboardView: React.FC<Props> = ({
     return matchShop && matchQ;
   });
 
+  const pendingSubsCount = subscriptions.filter((s) => s.status === 'pending').length;
+
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'subscriptions', label: `${t(lang, 'সাবস্ক্রিপশন', 'Plans')} (${pendingSubsCount || subscriptions.length})`, icon: <CreditCard className="h-3.5 w-3.5" /> },
     { id: 'approvals', label: `${t(lang, 'সেলার', 'Sellers')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
     { id: 'products', label: `${t(lang, 'পণ্য', 'Products')} (${products.length})`, icon: <Package className="h-3.5 w-3.5" /> },
     { id: 'categories', label: `${t(lang, 'ক্যাটাগরি', 'Categories')} (${categories.length})`, icon: <FolderTree className="h-3.5 w-3.5" /> },
@@ -672,6 +686,103 @@ export const AdminDashboardView: React.FC<Props> = ({
               {savingShop ? '...' : t(lang, 'সেলার তৈরি ও অনুমোদন করুন', 'Create & Approve Seller')}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* SELLER SUBSCRIPTIONS */}
+      {tab === 'subscriptions' && (
+        <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[740px]">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="p-3 font-bold">{t(lang, 'সেলার', 'Seller')}</th>
+                <th className="p-3 font-bold">{t(lang, 'প্যাকেজ', 'Plan')}</th>
+                <th className="p-3 font-bold">{t(lang, 'পেমেন্ট / TrxID', 'Payment / TrxID')}</th>
+                <th className="p-3 font-bold">{t(lang, 'স্ট্যাটাস', 'Status')}</th>
+                <th className="p-3 font-bold">{t(lang, 'মেয়াদ', 'Expires')}</th>
+                <th className="p-3 font-bold text-right">{t(lang, 'অ্যাকশন', 'Actions')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {subscriptions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-slate-500">
+                    {t(lang, 'এখনো কোনো সাবস্ক্রিপশন আবেদন নেই।', 'No subscription requests yet.')}
+                  </td>
+                </tr>
+              ) : (
+                subscriptions.map((sub) => {
+                  const plan = SUBSCRIPTION_PLAN_MAP[sub.plan];
+                  const badge =
+                    sub.status === 'active'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : sub.status === 'pending'
+                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200';
+                  return (
+                    <tr key={sub.id}>
+                      <td className="p-3">
+                        <p className="font-bold text-[#0F172A]">{sub.sellerName}</p>
+                        <p className="text-[11px] text-slate-500">{sub.sellerEmail}</p>
+                        <p className="text-[11px] text-slate-500">{sub.phone}</p>
+                      </td>
+                      <td className="p-3">
+                        <p className="font-bold text-[#0F172A]">
+                          {plan ? (lang === 'bn' ? plan.nameBn : plan.nameEn) : sub.plan}
+                        </p>
+                        <p className="text-[11px] font-bold text-[#F85606] tabular-nums">
+                          {formatBDT(sub.amount)} · {sub.durationDays}d
+                        </p>
+                      </td>
+                      <td className="p-3">
+                        <span className="uppercase font-bold text-slate-700">{sub.paymentMethod}</span>
+                        <span className="block font-mono text-[11px] text-slate-600">{sub.trxId}</span>
+                      </td>
+                      <td className="p-3">
+                        <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badge}`}>
+                          {sub.status}
+                        </span>
+                      </td>
+                      <td className="p-3 text-slate-600 whitespace-nowrap">
+                        {formatTimestamp(sub.expiresAt)}
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {sub.status !== 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => onApproveSubscription(sub)}
+                              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                            >
+                              {t(lang, 'অনুমোদন', 'Approve')}
+                            </button>
+                          )}
+                          {sub.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSubscriptionStatus(sub, 'rejected')}
+                              className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                            >
+                              {t(lang, 'বাতিল', 'Reject')}
+                            </button>
+                          )}
+                          {sub.status === 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSubscriptionStatus(sub, 'expired')}
+                              className="rounded-lg border border-slate-300 hover:border-rose-400 hover:text-rose-600 px-2.5 py-1.5 text-[11px] font-bold"
+                            >
+                              {t(lang, 'বন্ধ করুন', 'Expire')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       )}
 
