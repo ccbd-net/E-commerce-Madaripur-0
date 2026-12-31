@@ -3,6 +3,7 @@ import {
   Bell,
   Camera,
   CheckCircle2,
+  Crop,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
@@ -31,7 +32,6 @@ import {
   STATUS_LABELS,
   t,
 } from '../lib/i18n';
-import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
   CategoryInfo,
   EntityStatus,
@@ -48,6 +48,7 @@ import {
   UserProfile,
 } from '../lib/types';
 import { SellerSubscriptionBox } from './AuthPortalModal';
+import { CropAspect, ImageCropModal } from './ImageCropModal';
 import { DeliveryMapModal, MadaripurLocationPicker } from './MapsComponents';
 
 interface Props {
@@ -188,6 +189,12 @@ export const SellerPanelView: React.FC<Props> = ({
   const [prodNotice, setProdNotice] = useState('');
   const [prodError, setProdError] = useState('');
   const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
+  const [cropState, setCropState] = useState<{
+    src: string;
+    target: 'product' | 'logo';
+    aspect: CropAspect;
+    revoke?: boolean;
+  } | null>(null);
 
   // Two SEPARATE file inputs: Rear camera + Gallery
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -293,36 +300,28 @@ export const SellerPanelView: React.FC<Props> = ({
     setEditingShop(true);
   };
 
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const closeCropModal = () => {
+    setCropState((prev) => {
+      if (prev?.revoke) URL.revokeObjectURL(prev.src);
+      return null;
+    });
+  };
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setProdError('');
-    try {
-      const { dataUrl, sizeKB } = await compressImageToDataUrl(file, 480);
-      setProdImg(dataUrl);
-      setImgMeta(
-        t(
-          lang,
-          `কমপ্রেস করা হয়েছে: ${sizeKB} KB (Firestore Spark ফ্রিতে সেভ হবে)`,
-          `Compressed: ${sizeKB} KB (free Firestore Spark storage)`
-        )
-      );
-    } catch (err) {
-      setProdError(err instanceof Error ? err.message : 'Image compression failed');
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropState({ src: objectUrl, target: 'product', aspect: '4:3', revoke: true });
   };
 
-  const handleShopLogoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleShopLogoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const { dataUrl } = await compressImageToDataUrl(file, 360);
-      setEditShopLogo(dataUrl);
-    } catch {
-      // ignore invalid file
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropState({ src: objectUrl, target: 'logo', aspect: '1:1', revoke: true });
   };
 
   const handleProductSubmit = async (e: React.FormEvent) => {
@@ -864,19 +863,31 @@ export const SellerPanelView: React.FC<Props> = ({
 
               {prodImg && (
                 <div className="flex items-center gap-3 p-2 rounded-lg border border-slate-200 bg-slate-50">
-                  <img src={prodImg} alt="Preview" className="h-14 w-14 rounded-md object-cover border border-slate-200" />
-                  <div className="text-xs text-slate-600 min-w-0">
-                    <p className="font-semibold text-emerald-700">{imgMeta || t(lang, 'ছবি প্রস্তুত', 'Photo ready')}</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProdImg('');
-                        setImgMeta('');
-                      }}
-                      className="text-rose-600 hover:underline mt-0.5"
-                    >
-                      {t(lang, 'সরান', 'Remove')}
-                    </button>
+                  <img src={prodImg} alt="Preview" className="h-14 w-[74px] rounded-md object-contain bg-white border border-slate-200" />
+                  <div className="text-xs text-slate-600 min-w-0 flex-1 space-y-1">
+                    <p className="font-semibold text-emerald-700 truncate">{imgMeta || t(lang, 'ছবি প্রস্তুত', 'Photo ready')}</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCropState({ src: prodImg, target: 'product', aspect: '4:3', revoke: false })
+                        }
+                        className="inline-flex items-center gap-1 font-bold text-[#F85606] hover:underline"
+                      >
+                        <Crop className="h-3 w-3" />
+                        <span>{t(lang, 'ক্রপ / ছোট-বড়', 'Crop / Resize')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProdImg('');
+                          setImgMeta('');
+                        }}
+                        className="text-rose-600 hover:underline"
+                      >
+                        {t(lang, 'সরান', 'Remove')}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1065,7 +1076,18 @@ export const SellerPanelView: React.FC<Props> = ({
                       {t(lang, 'লোগো বদলান', 'Change Logo')}
                     </button>
                     {editShopLogo && (
-                      <img src={editShopLogo} alt="Logo" className="h-8 w-8 rounded object-cover border" />
+                      <div className="flex items-center gap-1.5">
+                        <img src={editShopLogo} alt="Logo" className="h-8 w-8 rounded object-contain bg-white border" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCropState({ src: editShopLogo, target: 'logo', aspect: '1:1', revoke: false })
+                          }
+                          className="text-[11px] font-bold text-[#F85606] hover:underline"
+                        >
+                          {t(lang, 'ক্রপ', 'Crop')}
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="flex gap-2">
@@ -1345,6 +1367,36 @@ export const SellerPanelView: React.FC<Props> = ({
           lat={mapOrder.customerLat}
           lng={mapOrder.customerLng}
           onClose={() => setMapOrder(null)}
+        />
+      )}
+
+      {cropState && (
+        <ImageCropModal
+          lang={lang}
+          imageSrc={cropState.src}
+          defaultAspect={cropState.aspect}
+          maxOutputWidth={cropState.target === 'logo' ? 360 : 480}
+          title={
+            cropState.target === 'logo'
+              ? t(lang, 'দোকানের লোগো ক্রপ ও রিসাইজ করুন', 'Crop & Resize Shop Logo')
+              : t(lang, 'পণ্যের ছবি ক্রপ ও ছোট-বড় করুন', 'Crop & Resize Product Photo')
+          }
+          onCancel={closeCropModal}
+          onSave={(dataUrl, sizeKB) => {
+            if (cropState.target === 'logo') {
+              setEditShopLogo(dataUrl);
+            } else {
+              setProdImg(dataUrl);
+              setImgMeta(
+                t(
+                  lang,
+                  `ক্রপ ও সেভ করা হয়েছে: ${sizeKB} KB`,
+                  `Cropped & saved: ${sizeKB} KB`
+                )
+              );
+            }
+            closeCropModal();
+          }}
         />
       )}
     </div>

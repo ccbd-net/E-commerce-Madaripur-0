@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Crop,
   FileText,
   FolderTree,
   HardDrive,
@@ -43,7 +44,6 @@ import {
   t,
   toDateInputValue,
 } from '../lib/i18n';
-import { compressImageToDataUrl } from '../lib/imageCompress';
 import {
   AuditLog,
   CategoryInfo,
@@ -66,6 +66,7 @@ import {
   uploadSalesCsvToDrive,
   WorkspaceError,
 } from '../lib/workspace';
+import { CropAspect, ImageCropModal } from './ImageCropModal';
 import { DeliveryMapModal } from './MapsComponents';
 
 type AdminTab =
@@ -283,6 +284,12 @@ export const AdminDashboardView: React.FC<Props> = ({
 
   // Order Map modal
   const [mapOrder, setMapOrder] = useState<Order | null>(null);
+  const [cropState, setCropState] = useState<{
+    src: string;
+    target: 'product' | 'category';
+    aspect: CropAspect;
+    revoke?: boolean;
+  } | null>(null);
 
   // Google Workspace state
   const [emails, setEmails] = useState<GmailMessageSummary[]>([]);
@@ -475,17 +482,20 @@ export const AdminDashboardView: React.FC<Props> = ({
     setProdModalOpen(true);
   };
 
-  const handleProductPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const closeCropModal = () => {
+    setCropState((prev) => {
+      if (prev?.revoke) URL.revokeObjectURL(prev.src);
+      return null;
+    });
+  };
+
+  const handleProductPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setProdErr('');
-    try {
-      const { dataUrl } = await compressImageToDataUrl(file, 480);
-      setProdImg(dataUrl);
-    } catch (err) {
-      setProdErr(err instanceof Error ? err.message : 'Image error');
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropState({ src: objectUrl, target: 'product', aspect: '4:3', revoke: true });
   };
 
   const handleSaveProductModal = async (e: React.FormEvent) => {
@@ -559,17 +569,13 @@ export const AdminDashboardView: React.FC<Props> = ({
     setCatErr('');
   };
 
-  const handleCatPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCatPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setCatErr('');
-    try {
-      const { dataUrl } = await compressImageToDataUrl(file, 360);
-      setCatImage(dataUrl);
-    } catch (err) {
-      setCatErr(err instanceof Error ? err.message : 'Image error');
-    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropState({ src: objectUrl, target: 'category', aspect: '4:3', revoke: true });
   };
 
   const handleSaveCategory = async (e: React.FormEvent) => {
@@ -1571,8 +1577,18 @@ export const AdminDashboardView: React.FC<Props> = ({
                 ))}
               </div>
               {catImage && (
-                <div className="flex items-center gap-2 pt-1">
-                  <img src={catImage} alt="Preview" className="h-12 w-12 rounded-lg object-cover border" />
+                <div className="flex items-center gap-3 pt-1">
+                  <img src={catImage} alt="Preview" className="h-12 w-16 rounded-lg object-contain bg-white border" />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCropState({ src: catImage, target: 'category', aspect: '4:3', revoke: false })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#F85606] hover:underline"
+                  >
+                    <Crop className="h-3 w-3" />
+                    <span>{t(lang, 'ক্রপ / ছোট-বড়', 'Crop / Resize')}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setCatImage('')}
@@ -2089,7 +2105,19 @@ export const AdminDashboardView: React.FC<Props> = ({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
               />
               {prodImg && (
-                <img src={prodImg} alt="Preview" className="h-14 w-14 rounded-lg object-cover border" />
+                <div className="flex items-center gap-3">
+                  <img src={prodImg} alt="Preview" className="h-14 w-[74px] rounded-lg object-contain bg-white border" />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCropState({ src: prodImg, target: 'product', aspect: '4:3', revoke: false })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#F85606] hover:underline"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    <span>{t(lang, 'ক্রপ / ছোট-বড় করুন', 'Crop / Resize Photo')}</span>
+                  </button>
+                </div>
               )}
 
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -2213,6 +2241,29 @@ export const AdminDashboardView: React.FC<Props> = ({
           lat={mapOrder.customerLat}
           lng={mapOrder.customerLng}
           onClose={() => setMapOrder(null)}
+        />
+      )}
+
+      {cropState && (
+        <ImageCropModal
+          lang={lang}
+          imageSrc={cropState.src}
+          defaultAspect={cropState.aspect}
+          maxOutputWidth={cropState.target === 'category' ? 400 : 480}
+          title={
+            cropState.target === 'category'
+              ? t(lang, 'ক্যাটাগরির ছবি ক্রপ ও রিসাইজ করুন', 'Crop & Resize Category Photo')
+              : t(lang, 'পণ্যের ছবি ক্রপ ও ছোট-বড় করুন', 'Crop & Resize Product Photo')
+          }
+          onCancel={closeCropModal}
+          onSave={(dataUrl) => {
+            if (cropState.target === 'category') {
+              setCatImage(dataUrl);
+            } else {
+              setProdImg(dataUrl);
+            }
+            closeCropModal();
+          }}
         />
       )}
     </div>
