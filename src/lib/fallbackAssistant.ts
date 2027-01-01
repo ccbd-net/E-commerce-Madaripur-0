@@ -1,14 +1,109 @@
-import { UPAZILAS } from './constants';
+import { DEFAULT_PLATFORM_SETTINGS, UPAZILAS } from './constants';
 import { formatBDT } from './i18n';
-import { Language, Product } from './types';
+import { Language, PlatformSettings, Product, Shop } from './types';
+
+function normalize(s: string): string {
+  return s.toLowerCase().trim();
+}
+
+export function findCustomFaqMatch(
+  query: string,
+  settings?: PlatformSettings
+): string | null {
+  const faqs = settings?.customFaqs || [];
+  if (faqs.length === 0) return null;
+  const q = normalize(query);
+  if (!q) return null;
+
+  // 1) Exact / substring match on question
+  for (const faq of faqs) {
+    const fq = normalize(faq.question);
+    if (fq && (q === fq || q.includes(fq) || fq.includes(q))) {
+      return faq.answer;
+    }
+  }
+
+  // 2) Keyword match (comma-separated)
+  const qWords = q.split(/\s+/).filter((w) => w.length >= 2);
+  let bestScore = 0;
+  let bestAnswer: string | null = null;
+  for (const faq of faqs) {
+    const kws = (faq.keywords || '')
+      .split(',')
+      .map(normalize)
+      .filter(Boolean);
+    const faqWords = normalize(faq.question)
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    let score = 0;
+    for (const kw of kws) {
+      if (q.includes(kw)) score += 3;
+    }
+    for (const w of faqWords) {
+      if (qWords.includes(w)) score += 1;
+    }
+    if (score > bestScore && score >= 2) {
+      bestScore = score;
+      bestAnswer = faq.answer;
+    }
+  }
+  return bestAnswer;
+}
+
+export function isAdminInfoQuery(query: string): boolean {
+  const q = normalize(query);
+  return (
+    q.includes('admin') ||
+    q.includes('owner') ||
+    q.includes('contact') ||
+    q.includes('support') ||
+    q.includes('helpline') ||
+    q.includes('অ্যাডমিন') ||
+    q.includes('এডমিন') ||
+    q.includes('মালিক') ||
+    q.includes('প্রতিষ্ঠান') ||
+    q.includes('যোগাযোগ') ||
+    q.includes('হোয়াটসঅ্যাপ') ||
+    q.includes('হোয়াটসএ্যাপ') ||
+    q.includes('whatsapp') ||
+    q.includes('ফোন') ||
+    q.includes('মোবাইল নাম্বার')
+  );
+}
 
 export function buildFallbackAssistantReply(
   query: string,
   lang: Language,
-  catalog: Product[]
+  catalog: Product[],
+  options?: {
+    platformSettings?: PlatformSettings;
+    shops?: Shop[];
+    soldCountByProduct?: Record<string, number>;
+  }
 ): string {
-  const q = query.toLowerCase().trim();
+  const q = normalize(query);
+  const settings = options?.platformSettings || DEFAULT_PLATFORM_SETTINGS;
+  const shops = options?.shops || [];
+  const soldMap = options?.soldCountByProduct || {};
 
+  // 1) Admin-managed custom FAQs take highest priority!
+  const faqAnswer = findCustomFaqMatch(query, settings);
+  if (faqAnswer) {
+    return faqAnswer;
+  }
+
+  // 2) Admin / Business Information query
+  if (isAdminInfoQuery(query)) {
+    const biz = settings.businessName || 'Madaripur-E-Commerce';
+    const owner = settings.ownerName || 'Super Admin';
+    const phone = settings.supportPhone || settings.whatsappNumber || '01700-000000';
+    const wa = settings.whatsappNumber || phone;
+    return lang === 'bn'
+      ? `প্রতিষ্ঠান: ${biz}\nঅ্যাডমিন/মালিক: ${owner}\nমোবাইল: ${phone}\nWhatsApp: ${wa}\n\nপেমেন্ট নাম্বার:\n• বিকাশ: ${settings.bkashNumber}\n• নগদ: ${settings.nagadNumber}\n• রকেট: ${settings.rocketNumber}`
+      : `Business: ${biz}\nOwner/Admin: ${owner}\nMobile: ${phone}\nWhatsApp: ${wa}\n\nPayment Numbers:\n• bKash: ${settings.bkashNumber}\n• Nagad: ${settings.nagadNumber}\n• Rocket: ${settings.rocketNumber}`;
+  }
+
+  // 3) Delivery fee query
   if (
     q.includes('delivery') ||
     q.includes('charge') ||
@@ -25,6 +120,7 @@ export function buildFallbackAssistantReply(
       : `Delivery charges across all 5 Madaripur Upazilas:\n${rates}\n\nPayments accepted: COD, bKash, Nagad, and Rocket.`;
   }
 
+  // 4) Payment query
   if (
     q.includes('payment') ||
     q.includes('bkash') ||
@@ -37,10 +133,11 @@ export function buildFallbackAssistantReply(
     q.includes('পেমেন্ট')
   ) {
     return lang === 'bn'
-      ? 'আপনি ক্যাশ অন ডেলিভারি (COD), বিকাশ, নগদ অথবা রকেটের মাধ্যমে পেমেন্ট করতে পারবেন। ডিজিটাল পেমেন্টের ক্ষেত্রে চেকআউটে আপনার TrxID প্রদান করুন।'
-      : 'You can pay via Cash on Delivery (COD), bKash, Nagad, or Rocket. For digital payments, simply enter your TrxID during checkout.';
+      ? `আপনি ক্যাশ অন ডেলিভারি (COD), বিকাশ, নগদ অথবা রকেটের মাধ্যমে পেমেন্ট করতে পারবেন।\n• বিকাশ: ${settings.bkashNumber}\n• নগদ: ${settings.nagadNumber}\n• রকেট: ${settings.rocketNumber}\nডিজিটাল পেমেন্টে চেকআউটে TrxID দিন।`
+      : `You can pay via COD, bKash, Nagad, or Rocket:\n• bKash: ${settings.bkashNumber}\n• Nagad: ${settings.nagadNumber}\n• Rocket: ${settings.rocketNumber}\nEnter your TrxID during checkout.`;
   }
 
+  // 5) Live catalog search with stock, calculated sold count, and seller phone
   const approved = catalog.filter((p) => p.status === 'approved');
   const words = q.split(/\s+/).filter((w) => w.length >= 2);
   const matches = approved.filter((p) => {
@@ -56,11 +153,14 @@ export function buildFallbackAssistantReply(
   }
 
   const list = picks
-    .map((p) =>
-      lang === 'bn'
-        ? `• ${p.nameBn || p.name} — ${formatBDT(p.price)} (${p.shopName}, স্টক: ${p.stock})`
-        : `• ${p.name} — ${formatBDT(p.price)} (${p.shopName}, stock: ${p.stock})`
-    )
+    .map((p) => {
+      const shop = shops.find((s) => s.id === p.shopId);
+      const sold = Math.max(0, Number(p.soldCount || 0) + Number(soldMap[p.id] || 0));
+      const phoneStr = shop?.phone ? ` | 📞 ${shop.phone}` : '';
+      return lang === 'bn'
+        ? `• ${p.nameBn || p.name} — ${formatBDT(p.price)}\n  দোকান: ${p.shopName}${phoneStr} | স্টক: ${p.stock} | বিক্রি: ${sold}`
+        : `• ${p.name} — ${formatBDT(p.price)}\n  Shop: ${p.shopName}${phoneStr} | Stock: ${p.stock} | Sold: ${sold}`;
+    })
     .join('\n');
 
   if (matches.length > 0) {
@@ -70,6 +170,6 @@ export function buildFallbackAssistantReply(
   }
 
   return lang === 'bn'
-    ? `আমি মাদারীপুর মার্কেটপ্লেসের শপিং অ্যাসিস্ট্যান্ট। জনপ্রিয় কিছু পণ্য:\n${list}\n\nআপনি ডেলিভারি চার্জ, পেমেন্ট বা পণ্যের নাম লিখেও জিজ্ঞাসা করতে পারেন।`
-    : `Here are popular items available right now:\n${list}\n\nYou can also ask about delivery charges, payment methods, or specific items.`;
+    ? `আমি ${settings.businessName || 'Madaripur-E-Commerce'} শপিং অ্যাসিস্ট্যান্ট। জনপ্রিয় কিছু পণ্য:\n${list}\n\nআপনি ডেলিভারি চার্জ, অ্যাডমিন ইনফরমেশন বা পণ্যের নাম লিখেও জানতে পারেন।`
+    : `Here are popular items available right now:\n${list}\n\nAsk about delivery fees, admin contact info, or specific items.`;
 }

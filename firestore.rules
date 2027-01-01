@@ -81,7 +81,7 @@ service cloud.firestore {
 
     function isValidShop(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'upazila', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'nameBn', 'slug', 'description', 'upazila', 'address', 'phone', 'whatsapp', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'logoUrl', 'coverUrl', 'status', 'lat', 'lng', 'rating', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'nameBn', 'slug', 'description', 'upazila', 'address', 'phone', 'whatsapp', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'logoUrl', 'coverUrl', 'status', 'lat', 'lng', 'rating', 'tierId', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
         && isValidString(data.name, 1, 120)
@@ -97,6 +97,7 @@ service cloud.firestore {
         && isOptionalString(data, 'rocketNumber', 60)
         && isOptionalString(data, 'logoUrl', 150000)
         && isOptionalString(data, 'coverUrl', 150000)
+        && isOptionalString(data, 'tierId', 60)
         && isValidStatus(data.status)
         && isOptionalNumberRange(data, 'lat', -90, 90)
         && isOptionalNumberRange(data, 'lng', -180, 180)
@@ -107,7 +108,7 @@ service cloud.firestore {
 
     function isValidProduct(data) {
       return data.keys().hasAll(['id', 'shopId', 'shopName', 'ownerUid', 'name', 'category', 'price', 'stock', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'shopId', 'shopName', 'ownerUid', 'name', 'nameBn', 'category', 'description', 'price', 'originalPrice', 'stock', 'isFlashSale', 'imageUrl', 'status', 'rating', 'soldCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'shopName', 'ownerUid', 'name', 'nameBn', 'category', 'description', 'price', 'originalPrice', 'stock', 'isFlashSale', 'imageUrl', 'imageUrls', 'status', 'rating', 'soldCount', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.shopId)
         && isValidString(data.shopName, 1, 160)
@@ -121,6 +122,7 @@ service cloud.firestore {
         && data.stock is number && data.stock >= 0 && data.stock <= 1000000
         && (!('isFlashSale' in data) || data.isFlashSale is bool)
         && isOptionalString(data, 'imageUrl', 150000)
+        && (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 3))
         && isValidStatus(data.status)
         && isOptionalNumberRange(data, 'rating', 0, 5)
         && isOptionalNumberRange(data, 'soldCount', 0, 10000000)
@@ -240,6 +242,12 @@ service cloud.firestore {
           'halfYearlyDays',
           'yearlyPrice',
           'yearlyDays',
+          'businessName',
+          'ownerName',
+          'supportPhone',
+          'slideshowOpenToAll',
+          'sellerTiers',
+          'customFaqs',
           'updatedAt'
         ])
         && isOptionalString(data, 'bkashNumber', 80)
@@ -247,6 +255,12 @@ service cloud.firestore {
         && isOptionalString(data, 'rocketNumber', 80)
         && isOptionalString(data, 'whatsappNumber', 40)
         && isOptionalString(data, 'appUrl', 300)
+        && isOptionalString(data, 'businessName', 120)
+        && isOptionalString(data, 'ownerName', 120)
+        && isOptionalString(data, 'supportPhone', 40)
+        && (!('slideshowOpenToAll' in data) || data.slideshowOpenToAll is bool)
+        && (!('sellerTiers' in data) || (data.sellerTiers is list && data.sellerTiers.size() <= 6))
+        && (!('customFaqs' in data) || (data.customFaqs is list && data.customFaqs.size() <= 80))
         && isOptionalNumberRange(data, 'monthlyPrice', 0, 1000000)
         && isOptionalNumberRange(data, 'monthlyDays', 1, 3650)
         && isOptionalNumberRange(data, 'halfYearlyPrice', 0, 1000000)
@@ -374,7 +388,7 @@ service cloud.firestore {
             incoming().ownerUid == existing().ownerUid
             && existing().ownerUid == request.auth.uid
             && incoming().shopId == existing().shopId
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'category', 'description', 'price', 'originalPrice', 'stock', 'isFlashSale', 'imageUrl', 'shopName', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameBn', 'category', 'description', 'price', 'originalPrice', 'stock', 'isFlashSale', 'imageUrl', 'imageUrls', 'shopName', 'updatedAt'])
           )
         );
       allow delete: if isValidId(productId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
@@ -487,6 +501,16 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(subId) && isAdmin();
+    }
+
+    // ---- Admin Private Diary / Notebook (Strictly Super Admin only) ----
+    match /admin_notes/{noteId} {
+      allow get, list, create, update, delete: if isValidId(noteId) && isAdmin();
+    }
+
+    // ---- Admin Private Secrets (e.g., hashed notebook PIN — Strictly Super Admin only) ----
+    match /admin_secrets/{docId} {
+      allow get, list, create, update, delete: if isValidId(docId) && isAdmin();
     }
   }
 }

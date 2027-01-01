@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  Award,
+  BookOpen,
   Calendar,
   Camera,
   CheckCircle2,
@@ -7,9 +9,12 @@ import {
   CreditCard,
   Crop,
   FileText,
+  Film,
   FolderTree,
   HardDrive,
+  HelpCircle,
   Image as ImageIcon,
+  LogIn,
   Mail,
   MapPin,
   MessageCircle,
@@ -27,7 +32,10 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_PLATFORM_SETTINGS,
+  DEFAULT_SELLER_TIERS,
   DEMO_IMAGE_PRESETS,
+  getProductImages,
+  getShopTier,
   SUBSCRIPTION_PLAN_MAP,
   SUPER_ADMIN_EMAIL,
   UPAZILA_MAP,
@@ -45,6 +53,7 @@ import {
   toDateInputValue,
 } from '../lib/i18n';
 import {
+  AssistantFaq,
   AuditLog,
   CategoryInfo,
   EntityStatus,
@@ -54,6 +63,7 @@ import {
   PlatformSettings,
   Product,
   SellerSubscription,
+  SellerTier,
   Shop,
   SubscriptionStatus,
   UpazilaId,
@@ -66,18 +76,23 @@ import {
   uploadSalesCsvToDrive,
   WorkspaceError,
 } from '../lib/workspace';
+import { AdminNotebookSection } from './AdminNotebookSection';
 import { CropAspect, ImageCropModal } from './ImageCropModal';
 import { DeliveryMapModal } from './MapsComponents';
+import { SlideshowCreatorModal } from './SlideshowCreatorModal';
 
 type AdminTab =
   | 'overview'
+  | 'orders'
   | 'subscriptions'
-  | 'settings'
   | 'approvals'
   | 'products'
   | 'categories'
+  | 'faqs'
+  | 'tiers'
+  | 'notebook'
+  | 'settings'
   | 'users'
-  | 'orders'
   | 'workspace'
   | 'audit';
 
@@ -111,6 +126,7 @@ interface Props {
     description: string;
     logoUrl?: string;
     status?: EntityStatus;
+    tierId?: string;
   }) => Promise<Shop>;
   onUpdateShop: (
     shop: Shop,
@@ -127,6 +143,7 @@ interface Props {
       description: string;
       logoUrl?: string;
       status?: EntityStatus;
+      tierId?: string;
     }
   ) => Promise<void>;
   onDeleteShop: (shop: Shop) => Promise<void>;
@@ -142,6 +159,7 @@ interface Props {
     isFlashSale: boolean;
     description: string;
     imageUrl: string;
+    imageUrls?: string[];
   }) => Promise<void>;
   onUpdateProduct: (
     product: Product,
@@ -156,6 +174,7 @@ interface Props {
       isFlashSale: boolean;
       description: string;
       imageUrl: string;
+      imageUrls?: string[];
       status?: EntityStatus;
     }
   ) => Promise<void>;
@@ -181,6 +200,7 @@ interface Props {
   onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
   onOpenMemo: (order: Order) => void;
   onJumpToAddProduct: (shopId: string) => void;
+  onSignIn?: () => void;
 }
 
 export const AdminDashboardView: React.FC<Props> = ({
@@ -211,6 +231,7 @@ export const AdminDashboardView: React.FC<Props> = ({
   onUpdateOrderStatus,
   onOpenMemo,
   onJumpToAddProduct,
+  onSignIn,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
 
@@ -245,6 +266,7 @@ export const AdminDashboardView: React.FC<Props> = ({
   const [shopAddress, setShopAddress] = useState('');
   const [shopDesc, setShopDesc] = useState('');
   const [shopStatus, setShopStatus] = useState<EntityStatus>('approved');
+  const [shopTierId, setShopTierId] = useState('');
   const [savingShop, setSavingShop] = useState(false);
   const [createdShop, setCreatedShop] = useState<Shop | null>(null);
   const [confirmDeleteShopId, setConfirmDeleteShopId] = useState<string | null>(null);
@@ -263,12 +285,39 @@ export const AdminDashboardView: React.FC<Props> = ({
   const [prodStock, setProdStock] = useState('10');
   const [prodFlash, setProdFlash] = useState(false);
   const [prodDesc, setProdDesc] = useState('');
-  const [prodImg, setProdImg] = useState('');
+  const [prodImgs, setProdImgs] = useState<string[]>([]);
+  const [prodImgDraft, setProdImgDraft] = useState('');
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [savingProd, setSavingProd] = useState(false);
   const [prodErr, setProdErr] = useState('');
   const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
   const prodCamRef = useRef<HTMLInputElement>(null);
   const prodGalRef = useRef<HTMLInputElement>(null);
+
+  // Admin Custom Q&A (Assistant FAQs) state
+  const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
+  const [faqQuestion, setFaqQuestion] = useState('');
+  const [faqKeywords, setFaqKeywords] = useState('');
+  const [faqAnswer, setFaqAnswer] = useState('');
+  const [savingFaq, setSavingFaq] = useState(false);
+  const [faqNotice, setFaqNotice] = useState('');
+
+  // Admin Seller Tiers state
+  const [tiersDraft, setTiersDraft] = useState<SellerTier[]>(
+    platformSettings.sellerTiers?.length ? platformSettings.sellerTiers : DEFAULT_SELLER_TIERS
+  );
+  const [slideshowAllDraft, setSlideshowAllDraft] = useState<boolean>(
+    platformSettings.slideshowOpenToAll !== false
+  );
+  const [savingTiers, setSavingTiers] = useState(false);
+  const [tiersNotice, setTiersNotice] = useState('');
+
+  React.useEffect(() => {
+    setTiersDraft(
+      platformSettings.sellerTiers?.length ? platformSettings.sellerTiers : DEFAULT_SELLER_TIERS
+    );
+    setSlideshowAllDraft(platformSettings.slideshowOpenToAll !== false);
+  }, [platformSettings.sellerTiers, platformSettings.slideshowOpenToAll]);
 
   // Admin Categories management state
   const [editingCat, setEditingCat] = useState<CategoryInfo | null>(null);
@@ -287,6 +336,7 @@ export const AdminDashboardView: React.FC<Props> = ({
   const [cropState, setCropState] = useState<{
     src: string;
     target: 'product' | 'category';
+    replaceIndex?: number;
     aspect: CropAspect;
     revoke?: boolean;
   } | null>(null);
@@ -300,17 +350,44 @@ export const AdminDashboardView: React.FC<Props> = ({
 
   if (user?.role !== 'admin') {
     return (
-      <div className="max-w-xl mx-auto px-4 py-12 text-center">
-        <div className="bg-white rounded-xl p-8 shadow-sm space-y-2">
-          <ShieldCheck className="h-10 w-10 text-rose-500 mx-auto" />
-          <h2 className="text-lg font-bold text-[#0F172A]">Super Admin Access Only</h2>
-          <p className="text-xs text-slate-600">
-            {t(
-              lang,
-              `শুধুমাত্র Super Admin (${SUPER_ADMIN_EMAIL}) এই ড্যাশবোর্ডে প্রবেশ করতে পারবেন।`,
-              `Only the Super Admin account (${SUPER_ADMIN_EMAIL}) can access this dashboard.`
-            )}
-          </p>
+      <div className="max-w-md mx-auto px-4 py-12 pb-28">
+        <div className="bg-white rounded-2xl border border-slate-200 p-7 shadow-sm text-center space-y-4">
+          <div className="h-14 w-14 rounded-2xl bg-[#0F172A] text-white flex items-center justify-center mx-auto">
+            <ShieldCheck className="h-7 w-7 text-[#F85606]" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-[#0F172A]">
+              {t(lang, 'অ্যাডমিন প্যানেল লগইন', 'Admin Panel Login')}
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {t(
+                lang,
+                `শুধুমাত্র ভেরিফায়েড Super Admin (${SUPER_ADMIN_EMAIL}) এই প্যানেলে প্রবেশ করতে পারবেন।`,
+                `Only the verified Super Admin (${SUPER_ADMIN_EMAIL}) can access this panel.`
+              )}
+            </p>
+          </div>
+          {onSignIn && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#F85606] hover:bg-[#e04b04] text-white py-3 text-sm font-bold shadow-sm transition-colors"
+            >
+              <LogIn className="h-4 w-4" />
+              {user
+                ? t(lang, 'অ্যাডমিন জিমেইল দিয়ে প্রবেশ করুন', 'Switch to Admin Gmail')
+                : t(lang, 'অ্যাডমিন জিমেইল দিয়ে লগইন করুন', 'Sign in with Admin Gmail')}
+            </button>
+          )}
+          {user && (
+            <p className="text-[11px] text-rose-600 font-semibold">
+              {t(
+                lang,
+                `বর্তমান অ্যাকাউন্ট (${user.email}) অ্যাডমিন নয়।`,
+                `Current account (${user.email}) does not have Admin access.`
+              )}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -334,6 +411,7 @@ export const AdminDashboardView: React.FC<Props> = ({
     setShopAddress('');
     setShopDesc('');
     setShopStatus('approved');
+    setShopTierId('');
   };
 
   const handleSaveSettingsSubmit = async (e: React.FormEvent) => {
@@ -342,7 +420,11 @@ export const AdminDashboardView: React.FC<Props> = ({
     setSettingsNotice('');
     try {
       await onSavePlatformSettings({
+        ...platformSettings,
         ...settingsDraft,
+        businessName: (settingsDraft.businessName || '').trim() || 'Madaripur-E-Commerce',
+        ownerName: (settingsDraft.ownerName || '').trim(),
+        supportPhone: (settingsDraft.supportPhone || '').trim(),
         bkashNumber: settingsDraft.bkashNumber.trim(),
         nagadNumber: settingsDraft.nagadNumber.trim(),
         rocketNumber: settingsDraft.rocketNumber.trim(),
@@ -409,6 +491,7 @@ export const AdminDashboardView: React.FC<Props> = ({
           address: shopAddress.trim(),
           description: shopDesc.trim(),
           status: shopStatus,
+          tierId: shopTierId,
         });
         resetShopForm();
       } else {
@@ -424,6 +507,7 @@ export const AdminDashboardView: React.FC<Props> = ({
           address: shopAddress.trim(),
           description: shopDesc.trim(),
           status: shopStatus,
+          tierId: shopTierId,
         });
         setCreatedShop(shop);
         resetShopForm();
@@ -446,6 +530,7 @@ export const AdminDashboardView: React.FC<Props> = ({
     setShopAddress(s.address || '');
     setShopDesc(s.description || '');
     setShopStatus(s.status);
+    setShopTierId(s.tierId || '');
     setTab('approvals');
   };
 
@@ -461,7 +546,8 @@ export const AdminDashboardView: React.FC<Props> = ({
     setProdStock('10');
     setProdFlash(false);
     setProdDesc('');
-    setProdImg('');
+    setProdImgs([]);
+    setProdImgDraft('');
     setProdErr('');
     setProdModalOpen(true);
   };
@@ -477,7 +563,8 @@ export const AdminDashboardView: React.FC<Props> = ({
     setProdStock(String(p.stock));
     setProdFlash(!!p.isFlashSale);
     setProdDesc(p.description || '');
-    setProdImg(p.imageUrl || '');
+    setProdImgs(getProductImages(p));
+    setProdImgDraft('');
     setProdErr('');
     setProdModalOpen(true);
   };
@@ -493,6 +580,12 @@ export const AdminDashboardView: React.FC<Props> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (prodImgs.length >= 3) {
+      setProdErr(
+        t(lang, 'সর্বোচ্চ ৩টি ছবি যুক্ত করা যাবে।', 'Maximum 3 photos allowed per product.')
+      );
+      return;
+    }
     setProdErr('');
     const objectUrl = URL.createObjectURL(file);
     setCropState({ src: objectUrl, target: 'product', aspect: '4:3', revoke: true });
@@ -512,6 +605,10 @@ export const AdminDashboardView: React.FC<Props> = ({
     }
     setSavingProd(true);
     try {
+      const cleanImgs = prodImgs.map((u) => u.trim()).filter(Boolean).slice(0, 3);
+      const primaryImg =
+        cleanImgs[0] || editingProduct?.imageUrl || DEMO_IMAGE_PRESETS[0].url;
+      const finalImgs = cleanImgs.length > 0 ? cleanImgs : [primaryImg];
       if (editingProduct) {
         await onUpdateProduct(editingProduct, {
           shopId: prodShopId,
@@ -523,7 +620,8 @@ export const AdminDashboardView: React.FC<Props> = ({
           stock: Math.max(0, Number(prodStock) || 0),
           isFlashSale: prodFlash,
           description: prodDesc.trim(),
-          imageUrl: prodImg.trim() || editingProduct.imageUrl || DEMO_IMAGE_PRESETS[0].url,
+          imageUrl: primaryImg,
+          imageUrls: finalImgs,
         });
       } else {
         await onAddProduct({
@@ -536,7 +634,8 @@ export const AdminDashboardView: React.FC<Props> = ({
           stock: Math.max(0, Number(prodStock) || 0),
           isFlashSale: prodFlash,
           description: prodDesc.trim(),
-          imageUrl: prodImg.trim() || DEMO_IMAGE_PRESETS[0].url,
+          imageUrl: primaryImg,
+          imageUrls: finalImgs,
         });
       }
       setProdModalOpen(false);
@@ -674,18 +773,85 @@ export const AdminDashboardView: React.FC<Props> = ({
 
   const pendingSubsCount = subscriptions.filter((s) => s.status === 'pending').length;
 
-  const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-    { id: 'subscriptions', label: `${t(lang, 'সাবস্ক্রিপশন', 'Plans')} (${pendingSubsCount || subscriptions.length})`, icon: <CreditCard className="h-3.5 w-3.5" /> },
-    { id: 'settings', label: t(lang, 'পেমেন্ট ও অ্যাপ', 'Settings'), icon: <Settings className="h-3.5 w-3.5" /> },
-    { id: 'approvals', label: `${t(lang, 'সেলার', 'Sellers')} (${shops.length})`, icon: <Store className="h-3.5 w-3.5" /> },
-    { id: 'products', label: `${t(lang, 'পণ্য', 'Products')} (${products.length})`, icon: <Package className="h-3.5 w-3.5" /> },
-    { id: 'categories', label: `${t(lang, 'ক্যাটাগরি', 'Categories')} (${categories.length})`, icon: <FolderTree className="h-3.5 w-3.5" /> },
-    { id: 'users', label: `${t(lang, 'ইউজার', 'Users')} (${users.length})`, icon: <Users className="h-3.5 w-3.5" /> },
-    { id: 'orders', label: `${t(lang, 'অর্ডার', 'Orders')} (${orders.length})`, icon: <FileText className="h-3.5 w-3.5" /> },
-    { id: 'workspace', label: 'Gmail & Drive', icon: <Mail className="h-3.5 w-3.5" /> },
-    { id: 'audit', label: t(lang, 'অডিট লগ', 'Audit Logs'), icon: <ClipboardList className="h-3.5 w-3.5" /> },
+  const activeTiers =
+    platformSettings.sellerTiers?.length ? platformSettings.sellerTiers : DEFAULT_SELLER_TIERS;
+  const customFaqs = platformSettings.customFaqs || [];
+
+  const tabs: { id: AdminTab; label: string; icon: React.ReactNode; color: string }[] = [
+    { id: 'overview', label: t(lang, 'ওভারভিউ', 'Overview'), icon: <ShieldCheck className="h-4 w-4" />, color: 'bg-slate-800 text-white' },
+    { id: 'orders', label: `${t(lang, 'অর্ডার', 'Orders')} (${orders.length})`, icon: <FileText className="h-4 w-4" />, color: 'bg-orange-100 text-orange-700' },
+    { id: 'approvals', label: `${t(lang, 'সেলার', 'Sellers')} (${shops.length})`, icon: <Store className="h-4 w-4" />, color: 'bg-emerald-100 text-emerald-700' },
+    { id: 'products', label: `${t(lang, 'পণ্য', 'Products')} (${products.length})`, icon: <Package className="h-4 w-4" />, color: 'bg-blue-100 text-blue-700' },
+    { id: 'categories', label: `${t(lang, 'ক্যাটাগরি', 'Categories')} (${categories.length})`, icon: <FolderTree className="h-4 w-4" />, color: 'bg-purple-100 text-purple-700' },
+    { id: 'faqs', label: `${t(lang, 'প্রশ্ন ও উত্তর', 'Q&A')} (${customFaqs.length})`, icon: <HelpCircle className="h-4 w-4" />, color: 'bg-amber-100 text-amber-800' },
+    { id: 'tiers', label: t(lang, 'সেলার টিয়ার', 'Seller Tiers'), icon: <Award className="h-4 w-4" />, color: 'bg-pink-100 text-pink-700' },
+    { id: 'notebook', label: t(lang, 'নোটবুক / ডায়েরি', 'Notebook'), icon: <BookOpen className="h-4 w-4" />, color: 'bg-indigo-100 text-indigo-700' },
+    { id: 'subscriptions', label: `${t(lang, 'সাবস্ক্রিপশন', 'Plans')} (${pendingSubsCount || subscriptions.length})`, icon: <CreditCard className="h-4 w-4" />, color: 'bg-teal-100 text-teal-700' },
+    { id: 'settings', label: t(lang, 'পেমেন্ট ও অ্যাপ', 'Settings'), icon: <Settings className="h-4 w-4" />, color: 'bg-slate-200 text-slate-800' },
+    { id: 'users', label: `${t(lang, 'ইউজার', 'Users')} (${users.length})`, icon: <Users className="h-4 w-4" />, color: 'bg-cyan-100 text-cyan-700' },
+    { id: 'workspace', label: 'Gmail & Drive', icon: <Mail className="h-4 w-4" />, color: 'bg-red-100 text-red-700' },
+    { id: 'audit', label: t(lang, 'অডিট লগ', 'Audit Logs'), icon: <ClipboardList className="h-4 w-4" />, color: 'bg-zinc-200 text-zinc-700' },
   ];
+
+  const handleSaveFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!faqQuestion.trim() || !faqAnswer.trim()) return;
+    setSavingFaq(true);
+    setFaqNotice('');
+    try {
+      const current = platformSettings.customFaqs || [];
+      let nextFaqs: AssistantFaq[];
+      if (editingFaqId) {
+        nextFaqs = current.map((f) =>
+          f.id === editingFaqId
+            ? { ...f, question: faqQuestion.trim(), keywords: faqKeywords.trim(), answer: faqAnswer.trim() }
+            : f
+        );
+      } else {
+        nextFaqs = [
+          ...current,
+          {
+            id: `faq-${Date.now()}`,
+            question: faqQuestion.trim(),
+            keywords: faqKeywords.trim(),
+            answer: faqAnswer.trim(),
+          },
+        ];
+      }
+      await onSavePlatformSettings({
+        ...platformSettings,
+        customFaqs: nextFaqs,
+      });
+      setEditingFaqId(null);
+      setFaqQuestion('');
+      setFaqKeywords('');
+      setFaqAnswer('');
+      setFaqNotice(t(lang, 'প্রশ্ন ও উত্তর সেভ হয়েছে!', 'Q&A saved successfully!'));
+    } finally {
+      setSavingFaq(false);
+    }
+  };
+
+  const handleDeleteFaq = async (id: string) => {
+    const nextFaqs = (platformSettings.customFaqs || []).filter((f) => f.id !== id);
+    await onSavePlatformSettings({ ...platformSettings, customFaqs: nextFaqs });
+  };
+
+  const handleSaveTiers = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTiers(true);
+    setTiersNotice('');
+    try {
+      await onSavePlatformSettings({
+        ...platformSettings,
+        slideshowOpenToAll: slideshowAllDraft,
+        sellerTiers: tiersDraft,
+      });
+      setTiersNotice(t(lang, 'সেলার টিয়ার ও স্লাইডশো সেটিংস সংরক্ষিত হয়েছে!', 'Seller tiers & slideshow settings saved!'));
+    } finally {
+      setSavingTiers(false);
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-4 py-5 space-y-5 pb-24 md:pb-12">
@@ -700,23 +866,32 @@ export const AdminDashboardView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {tabs.map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            onClick={() => setTab(tb.id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
-              tab === tb.id
-                ? 'bg-[#F85606] text-white shadow-sm'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            {tb.icon}
-            <span>{tb.label}</span>
-          </button>
-        ))}
+      {/* Organized Button Grid Hub */}
+      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2">
+        {tabs.map((tb) => {
+          const active = tab === tb.id;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => setTab(tb.id)}
+              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl p-2.5 text-center border transition-all ${
+                active
+                  ? 'bg-[#F85606] text-white border-[#F85606] shadow-md scale-[1.02]'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#F85606]/50 hover:shadow-sm'
+              }`}
+            >
+              <span
+                className={`h-8 w-8 rounded-lg flex items-center justify-center ${
+                  active ? 'bg-white/20 text-white' : tb.color
+                }`}
+              >
+                {tb.icon}
+              </span>
+              <span className="text-[11px] font-bold leading-tight line-clamp-2">{tb.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* OVERVIEW */}
@@ -974,6 +1149,44 @@ export const AdminDashboardView: React.FC<Props> = ({
 
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              {t(lang, 'প্রতিষ্ঠান ও অ্যাডমিন ইনফরমেশন (শপিং অ্যাসিস্ট্যান্টের জন্য)', 'Business & Admin Info (for Shopping Assistant)')}
+            </h3>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">{t(lang, 'প্রতিষ্ঠানের নাম', 'Business Name')}</span>
+                <input
+                  type="text"
+                  value={settingsDraft.businessName || ''}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, businessName: e.target.value })}
+                  placeholder="Madaripur-E-Commerce"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">{t(lang, 'অ্যাডমিন / মালিকের নাম', 'Owner / Admin Name')}</span>
+                <input
+                  type="text"
+                  value={settingsDraft.ownerName || ''}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, ownerName: e.target.value })}
+                  placeholder={t(lang, 'আপনার নাম', 'Your name')}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-slate-700">{t(lang, 'অ্যাডমিন মোবাইল নম্বর', 'Admin Support Mobile')}</span>
+                <input
+                  type="tel"
+                  value={settingsDraft.supportPhone || ''}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, supportPhone: e.target.value })}
+                  placeholder="017XX-XXXXXX"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F85606] focus:outline-none"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-3 border-t border-slate-100">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
               {t(lang, 'অ্যাডমিন বিকাশ / নগদ / রকেট ও WhatsApp', 'Admin bKash / Nagad / Rocket & WhatsApp')}
             </h3>
             <div className="grid sm:grid-cols-2 gap-3">
@@ -1201,6 +1414,18 @@ export const AdminDashboardView: React.FC<Props> = ({
                 <option value="pending">Pending</option>
                 <option value="suspended">Suspended</option>
               </select>
+              <select
+                value={shopTierId}
+                onChange={(e) => setShopTierId(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#F85606] focus:outline-none"
+              >
+                <option value="">{t(lang, 'সেলার টিয়ার (ঐচ্ছিক)', 'Seller Tier (optional)')}</option>
+                {activeTiers.map((tr) => (
+                  <option key={tr.id} value={tr.id}>
+                    {lang === 'bn' ? tr.nameBn : tr.nameEn}
+                  </option>
+                ))}
+              </select>
               <input
                 type="text"
                 value={shopBkash}
@@ -1258,9 +1483,21 @@ export const AdminDashboardView: React.FC<Props> = ({
                 <div key={shop.id} className="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-[#0F172A] truncate">
-                        {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
-                      </h3>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {(() => {
+                          const tier = getShopTier(shop, platformSettings);
+                          return tier ? (
+                            <span
+                              className="h-3 w-3 rounded-full shrink-0 ring-1 ring-slate-300"
+                              style={{ backgroundColor: tier.color }}
+                              title={lang === 'bn' ? tier.nameBn : tier.nameEn}
+                            />
+                          ) : null;
+                        })()}
+                        <h3 className="text-sm font-bold text-[#0F172A] truncate">
+                          {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
+                        </h3>
+                      </div>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {upz ? (lang === 'bn' ? upz.nameBn : upz.nameEn) : shop.upazila} · <strong className="tabular-nums">{count} {t(lang, 'পণ্য', 'products')}</strong>
                       </p>
@@ -1269,6 +1506,41 @@ export const AdminDashboardView: React.FC<Props> = ({
                     <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase shrink-0 ${statusStyle}`}>
                       {shop.status}
                     </span>
+                  </div>
+
+                  {/* Quick Tier Assignment */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                      {t(lang, 'টিয়ার:', 'Tier:')}
+                    </span>
+                    <select
+                      value={shop.tierId || ''}
+                      onChange={(e) =>
+                        onUpdateShop(shop, {
+                          name: shop.name,
+                          nameBn: shop.nameBn || shop.name,
+                          upazila: shop.upazila,
+                          address: shop.address || '',
+                          phone: shop.phone || '',
+                          whatsapp: shop.whatsapp,
+                          bkashNumber: shop.bkashNumber,
+                          nagadNumber: shop.nagadNumber,
+                          rocketNumber: shop.rocketNumber,
+                          description: shop.description || '',
+                          logoUrl: shop.logoUrl,
+                          status: shop.status,
+                          tierId: e.target.value,
+                        })
+                      }
+                      className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold"
+                    >
+                      <option value="">{t(lang, 'কোনো টিয়ার নয়', 'No tier')}</option>
+                      {activeTiers.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {lang === 'bn' ? tr.nameBn : tr.nameEn}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="mt-auto flex flex-wrap items-center gap-1.5">
@@ -1943,6 +2215,238 @@ export const AdminDashboardView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* CUSTOM ASSISTANT Q&A EDITOR */}
+      {tab === 'faqs' && (
+        <div className="space-y-4">
+          <form onSubmit={handleSaveFaq} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-[#F85606]" />
+                <span>{t(lang, 'শপিং অ্যাসিস্ট্যান্ট প্রশ্ন ও উত্তর (Custom Q&A)', 'Shopping Assistant Custom Q&A')}</span>
+              </h2>
+              {editingFaqId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingFaqId(null);
+                    setFaqQuestion('');
+                    setFaqKeywords('');
+                    setFaqAnswer('');
+                  }}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                >
+                  {t(lang, 'বাতিল', 'Cancel')}
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-600">
+              {t(
+                lang,
+                'এখানে যুক্ত করা প্রশ্ন ও উত্তর শপিং অ্যাসিস্ট্যান্ট সবার আগে দেখাবে এবং দ্রুত বাটন হিসেবেও যুক্ত হবে।',
+                'Questions added here are matched FIRST by the Shopping Assistant and shown as quick chips.'
+              )}
+            </p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <input
+                value={faqQuestion}
+                onChange={(e) => setFaqQuestion(e.target.value)}
+                required
+                placeholder={t(lang, 'প্রশ্ন (যেমন: রিটার্ন পলিসি কী?) *', 'Question (e.g. What is your return policy?) *')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                value={faqKeywords}
+                onChange={(e) => setFaqKeywords(e.target.value)}
+                placeholder={t(lang, 'কীওয়ার্ড কমা দিয়ে (যেমন: রিটার্ন, বদল, return)', 'Keywords separated by comma (optional)')}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <textarea
+              value={faqAnswer}
+              onChange={(e) => setFaqAnswer(e.target.value)}
+              rows={3}
+              required
+              placeholder={t(lang, 'সঠিক উত্তর লিখুন... *', 'Write the answer... *')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            {faqNotice && <p className="text-xs font-bold text-emerald-700">{faqNotice}</p>}
+            <button
+              type="submit"
+              disabled={savingFaq}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F85606] hover:bg-[#e04b04] text-white px-4 py-2 text-xs font-bold"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {savingFaq
+                ? t(lang, 'সেভ হচ্ছে...', 'Saving...')
+                : editingFaqId
+                ? t(lang, 'আপডেট করুন', 'Update Q&A')
+                : t(lang, 'প্রশ্ন ও উত্তর যোগ করুন', 'Add Q&A')}
+            </button>
+          </form>
+
+          {customFaqs.length === 0 ? (
+            <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
+              {t(lang, 'এখনো কোনো কাস্টম প্রশ্ন ও উত্তর যোগ করা হয়নি।', 'No custom Q&A added yet.')}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {customFaqs.map((faq) => (
+                <div key={faq.id} className="bg-white rounded-xl border border-slate-200 p-4 flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm font-bold text-[#0F172A]">{faq.question}</p>
+                    {faq.keywords && (
+                      <p className="text-[11px] text-amber-700 font-semibold">
+                        {t(lang, 'কীওয়ার্ড:', 'Keywords:')} {faq.keywords}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-600 whitespace-pre-line">{faq.answer}</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingFaqId(faq.id);
+                        setFaqQuestion(faq.question);
+                        setFaqKeywords(faq.keywords || '');
+                        setFaqAnswer(faq.answer);
+                      }}
+                      className="p-2 rounded-lg hover:bg-slate-100 text-slate-600"
+                      aria-label="Edit FAQ"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFaq(faq.id)}
+                      className="p-2 rounded-lg hover:bg-rose-50 text-rose-600"
+                      aria-label="Delete FAQ"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SELLER TIERS & SLIDESHOW CONTROL */}
+      {tab === 'tiers' && (
+        <form onSubmit={handleSaveTiers} className="bg-white rounded-xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+              <Award className="h-4 w-4 text-[#F85606]" />
+              <span>{t(lang, 'সেলার টিয়ার (৩টি রঙিন সার্কেল) ও স্লাইডশো নিয়ন্ত্রণ', 'Seller Tiers (3 Colored Circles) & Slideshow Access')}</span>
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {t(
+                lang,
+                'টিয়ারের নাম ও রঙ পরিবর্তন করুন এবং ৭-সেকেন্ড স্লাইডশো কারা ব্যবহার করতে পারবে তা নিয়ন্ত্রণ করুন।',
+                'Customize tier names, circle colors, and control which sellers can use the 7-second slideshow creator.'
+              )}
+            </p>
+          </div>
+
+          <label className="flex items-start gap-3 rounded-xl bg-orange-50 border border-orange-200 p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={slideshowAllDraft}
+              onChange={(e) => setSlideshowAllDraft(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#F85606]"
+            />
+            <div>
+              <p className="text-sm font-bold text-[#0F172A]">
+                {t(lang, 'সব সেলারের জন্য ৭-সেকেন্ড স্লাইডশো উন্মুক্ত রাখুন', 'Keep 7-Second Slideshow open to ALL sellers')}
+              </p>
+              <p className="text-xs text-slate-600">
+                {t(
+                  lang,
+                  'বন্ধ করলে শুধুমাত্র নিচের নির্বাচিত টিয়ারের সেলাররা স্লাইডশো তৈরি করতে পারবে।',
+                  'When turned off, only sellers assigned to enabled tiers below can use slideshow.'
+                )}
+              </p>
+            </div>
+          </label>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            {tiersDraft.map((tier, idx) => (
+              <div key={tier.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="h-7 w-7 rounded-full shrink-0 ring-2 ring-white shadow"
+                    style={{ backgroundColor: tier.color }}
+                  />
+                  <span className="text-xs font-bold text-[#0F172A]">
+                    {t(lang, `টিয়ার #${idx + 1}`, `Tier #${idx + 1}`)}
+                  </span>
+                  <input
+                    type="color"
+                    value={tier.color}
+                    onChange={(e) =>
+                      setTiersDraft((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, color: e.target.value } : item))
+                      )
+                    }
+                    className="ml-auto h-7 w-9 cursor-pointer rounded border border-slate-300 bg-white"
+                    aria-label="Tier circle color"
+                  />
+                </div>
+                <input
+                  value={tier.nameBn}
+                  onChange={(e) =>
+                    setTiersDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, nameBn: e.target.value } : item))
+                    )
+                  }
+                  placeholder={t(lang, 'বাংলা নাম', 'Bangla name')}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  value={tier.nameEn}
+                  onChange={(e) =>
+                    setTiersDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, nameEn: e.target.value } : item))
+                    )
+                  }
+                  placeholder={t(lang, 'ইংরেজি নাম', 'English name')}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tier.allowSlideshow}
+                    onChange={(e) =>
+                      setTiersDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, allowSlideshow: e.target.checked } : item
+                        )
+                      )
+                    }
+                    className="accent-[#F85606]"
+                  />
+                  {t(lang, 'স্লাইডশো অনুমোদিত', 'Allow Slideshow')}
+                </label>
+              </div>
+            ))}
+          </div>
+
+          {tiersNotice && <p className="text-xs font-bold text-emerald-700">{tiersNotice}</p>}
+          <button
+            type="submit"
+            disabled={savingTiers}
+            className="rounded-xl bg-[#F85606] hover:bg-[#e04b04] text-white px-5 py-2.5 text-xs font-bold"
+          >
+            {savingTiers
+              ? t(lang, 'সেভ হচ্ছে...', 'Saving...')
+              : t(lang, 'টিয়ার সেটিংস সংরক্ষণ করুন', 'Save Tier Settings')}
+          </button>
+        </form>
+      )}
+
+      {/* PASSWORD-LOCKED ADMIN DIGITAL NOTEBOOK / DIARY */}
+      {tab === 'notebook' && <AdminNotebookSection lang={lang} />}
+
       {/* AUDIT LOGS */}
       {tab === 'audit' && (
         <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
@@ -2097,27 +2601,70 @@ export const AdminDashboardView: React.FC<Props> = ({
                   গ্যালারি থেকে নিন
                 </button>
               </div>
-              <input
-                type="url"
-                value={prodImg.startsWith('data:') ? '' : prodImg}
-                onChange={(e) => setProdImg(e.target.value)}
-                placeholder={t(lang, 'অথবা ছবির লিংক (URL)', 'Or image URL')}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              />
-              {prodImg && (
-                <div className="flex items-center gap-3">
-                  <img src={prodImg} alt="Preview" className="h-14 w-[74px] rounded-lg object-contain bg-white border" />
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={prodImgDraft}
+                  onChange={(e) => setProdImgDraft(e.target.value)}
+                  placeholder={t(lang, 'অথবা ছবির লিংক (URL)', 'Or image URL')}
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={!prodImgDraft.trim() || prodImgs.length >= 3}
+                  onClick={() => {
+                    const url = prodImgDraft.trim();
+                    if (!url || prodImgs.length >= 3) return;
+                    setProdImgs((prev) => (prev.includes(url) ? prev : [...prev, url].slice(0, 3)));
+                    setProdImgDraft('');
+                  }}
+                  className="rounded-lg bg-[#0F172A] disabled:bg-slate-300 text-white px-3 py-2 text-xs font-bold"
+                >
+                  {t(lang, 'যোগ', 'Add')}
+                </button>
+              </div>
+              <p className="text-[11px] font-bold text-slate-600">
+                {t(lang, `ছবি: ${prodImgs.length}/৩`, `Photos: ${prodImgs.length}/3`)}
+              </p>
+              {prodImgs.length > 0 && (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    {prodImgs.map((src, i) => (
+                      <div key={`${i}-${src.slice(0, 16)}`} className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1">
+                        <div className="relative aspect-[4/3] rounded overflow-hidden bg-white border">
+                          <img src={src} alt={`Photo ${i + 1}`} className="w-full h-full object-contain" />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCropState({ src, target: 'product', replaceIndex: i, aspect: '4:3', revoke: false })
+                            }
+                            className="inline-flex items-center gap-0.5 font-bold text-[#F85606] hover:underline"
+                          >
+                            <Crop className="h-3 w-3" />
+                            {t(lang, 'ক্রপ', 'Crop')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setProdImgs((prev) => prev.filter((_, idx) => idx !== i))}
+                            className="text-rose-600 font-semibold hover:underline"
+                          >
+                            {t(lang, 'সরান', 'Del')}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setCropState({ src: prodImg, target: 'product', aspect: '4:3', revoke: false })
-                    }
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#F85606] hover:underline"
+                    onClick={() => setSlideshowOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#F85606] to-amber-500 text-white px-3 py-1.5 text-xs font-bold"
                   >
-                    <Crop className="h-3.5 w-3.5" />
-                    <span>{t(lang, 'ক্রপ / ছোট-বড় করুন', 'Crop / Resize Photo')}</span>
+                    <Film className="h-3.5 w-3.5" />
+                    {t(lang, '৭-সেকেন্ড স্লাইডশো তৈরি করুন', 'Create 7s Slideshow')}
                   </button>
-                </div>
+                </>
               )}
 
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -2259,11 +2806,26 @@ export const AdminDashboardView: React.FC<Props> = ({
           onSave={(dataUrl) => {
             if (cropState.target === 'category') {
               setCatImage(dataUrl);
+            } else if (typeof cropState.replaceIndex === 'number') {
+              setProdImgs((prev) =>
+                prev.map((item, i) => (i === cropState.replaceIndex ? dataUrl : item))
+              );
             } else {
-              setProdImg(dataUrl);
+              setProdImgs((prev) => [...prev, dataUrl].slice(0, 3));
             }
             closeCropModal();
           }}
+        />
+      )}
+
+      {slideshowOpen && (
+        <SlideshowCreatorModal
+          lang={lang}
+          images={prodImgs}
+          title={prodNameBn || prodName}
+          price={Number(prodPrice) || undefined}
+          shopName={shops.find((s) => s.id === prodShopId)?.nameBn || shops.find((s) => s.id === prodShopId)?.name}
+          onClose={() => setSlideshowOpen(false)}
         />
       )}
     </div>

@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Crop,
+  Film,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
@@ -17,8 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  canShopUseSlideshow,
   DEFAULT_PLATFORM_SETTINGS,
   DEMO_IMAGE_PRESETS,
+  getProductImages,
+  getShopTier,
   SUBSCRIPTION_PLAN_MAP,
   UPAZILA_MAP,
   UPAZILAS,
@@ -50,6 +54,7 @@ import {
 import { SellerSubscriptionBox } from './AuthPortalModal';
 import { CropAspect, ImageCropModal } from './ImageCropModal';
 import { DeliveryMapModal, MadaripurLocationPicker } from './MapsComponents';
+import { SlideshowCreatorModal } from './SlideshowCreatorModal';
 
 interface Props {
   lang: Language;
@@ -111,6 +116,7 @@ interface Props {
     isFlashSale: boolean;
     description: string;
     imageUrl: string;
+    imageUrls?: string[];
   }) => Promise<void>;
   onUpdateProduct: (
     product: Product,
@@ -125,6 +131,7 @@ interface Props {
       isFlashSale: boolean;
       description: string;
       imageUrl: string;
+      imageUrls?: string[];
       status?: EntityStatus;
     }
   ) => Promise<void>;
@@ -183,15 +190,18 @@ export const SellerPanelView: React.FC<Props> = ({
   const [prodStock, setProdStock] = useState('10');
   const [prodFlash, setProdFlash] = useState(false);
   const [prodDesc, setProdDesc] = useState('');
-  const [prodImg, setProdImg] = useState('');
+  const [prodImgs, setProdImgs] = useState<string[]>([]);
+  const [imgUrlDraft, setImgUrlDraft] = useState('');
   const [imgMeta, setImgMeta] = useState('');
   const [savingProd, setSavingProd] = useState(false);
   const [prodNotice, setProdNotice] = useState('');
   const [prodError, setProdError] = useState('');
   const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [cropState, setCropState] = useState<{
     src: string;
     target: 'product' | 'logo';
+    replaceIndex?: number;
     aspect: CropAspect;
     revoke?: boolean;
   } | null>(null);
@@ -261,7 +271,8 @@ export const SellerPanelView: React.FC<Props> = ({
     setProdOrigPrice('');
     setProdStock('10');
     setProdDesc('');
-    setProdImg('');
+    setProdImgs([]);
+    setImgUrlDraft('');
     setImgMeta('');
     setProdFlash(false);
     setProdError('');
@@ -278,7 +289,8 @@ export const SellerPanelView: React.FC<Props> = ({
     setProdStock(String(p.stock));
     setProdFlash(!!p.isFlashSale);
     setProdDesc(p.description || '');
-    setProdImg(p.imageUrl || '');
+    setProdImgs(getProductImages(p));
+    setImgUrlDraft('');
     setImgMeta('');
     setProdNotice('');
     setProdError('');
@@ -311,6 +323,12 @@ export const SellerPanelView: React.FC<Props> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (prodImgs.length >= 3) {
+      setProdError(
+        t(lang, 'সর্বোচ্চ ৩টি ছবি যুক্ত করা যাবে।', 'Maximum 3 photos allowed per product.')
+      );
+      return;
+    }
     setProdError('');
     const objectUrl = URL.createObjectURL(file);
     setCropState({ src: objectUrl, target: 'product', aspect: '4:3', revoke: true });
@@ -349,6 +367,10 @@ export const SellerPanelView: React.FC<Props> = ({
     }
     setSavingProd(true);
     try {
+      const cleanImgs = prodImgs.map((u) => u.trim()).filter(Boolean).slice(0, 3);
+      const primaryImg =
+        cleanImgs[0] || editingProduct?.imageUrl || DEMO_IMAGE_PRESETS[0].url;
+      const finalImgs = cleanImgs.length > 0 ? cleanImgs : [primaryImg];
       if (editingProduct) {
         await onUpdateProduct(editingProduct, {
           shopId: selectedShopId,
@@ -360,7 +382,8 @@ export const SellerPanelView: React.FC<Props> = ({
           stock: Math.max(0, Number(prodStock) || 0),
           isFlashSale: prodFlash,
           description: prodDesc.trim(),
-          imageUrl: prodImg.trim() || editingProduct.imageUrl || DEMO_IMAGE_PRESETS[0].url,
+          imageUrl: primaryImg,
+          imageUrls: finalImgs,
         });
         setProdNotice(
           t(lang, 'পণ্যের তথ্য সফলভাবে আপডেট হয়েছে!', 'Product updated successfully!')
@@ -377,7 +400,8 @@ export const SellerPanelView: React.FC<Props> = ({
           stock: Math.max(0, Number(prodStock) || 0),
           isFlashSale: prodFlash,
           description: prodDesc.trim(),
-          imageUrl: prodImg.trim() || DEMO_IMAGE_PRESETS[0].url,
+          imageUrl: primaryImg,
+          imageUrls: finalImgs,
         });
         setProdNotice(
           t(
@@ -834,63 +858,139 @@ export const SellerPanelView: React.FC<Props> = ({
                 </button>
               </div>
 
-              <input
-                type="url"
-                value={prodImg.startsWith('data:') ? '' : prodImg}
-                onChange={(e) => {
-                  setProdImg(e.target.value);
-                  setImgMeta('');
-                }}
-                placeholder={t(lang, 'অথবা ছবির লিংক (URL) পেস্ট করুন', 'Or paste image URL')}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={imgUrlDraft}
+                  onChange={(e) => setImgUrlDraft(e.target.value)}
+                  placeholder={t(lang, 'অথবা ছবির লিংক (URL) পেস্ট করুন', 'Or paste image URL')}
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#F85606] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!imgUrlDraft.trim() || prodImgs.length >= 3}
+                  onClick={() => {
+                    const url = imgUrlDraft.trim();
+                    if (!url || prodImgs.length >= 3) return;
+                    setProdImgs((prev) => (prev.includes(url) ? prev : [...prev, url].slice(0, 3)));
+                    setImgUrlDraft('');
+                    setImgMeta('');
+                  }}
+                  className="rounded-lg bg-[#0F172A] disabled:bg-slate-300 text-white px-3 py-2 text-xs font-bold shrink-0"
+                >
+                  {t(lang, 'যোগ', 'Add')}
+                </button>
+              </div>
 
               <div className="flex flex-wrap gap-1.5">
                 {DEMO_IMAGE_PRESETS.map((preset) => (
                   <button
                     key={preset.url}
                     type="button"
+                    disabled={prodImgs.length >= 3}
                     onClick={() => {
-                      setProdImg(preset.url);
+                      setProdImgs((prev) =>
+                        prev.includes(preset.url) ? prev : [...prev, preset.url].slice(0, 3)
+                      );
                       setImgMeta(lang === 'bn' ? preset.labelBn : preset.labelEn);
                     }}
-                    className="text-[11px] font-semibold bg-slate-100 hover:bg-orange-50 hover:text-[#F85606] px-2 py-1 rounded border border-slate-200"
+                    className="text-[11px] font-semibold bg-slate-100 hover:bg-orange-50 hover:text-[#F85606] disabled:opacity-40 px-2 py-1 rounded border border-slate-200"
                   >
                     {lang === 'bn' ? preset.labelBn : preset.labelEn}
                   </button>
                 ))}
               </div>
 
-              {prodImg && (
-                <div className="flex items-center gap-3 p-2 rounded-lg border border-slate-200 bg-slate-50">
-                  <img src={prodImg} alt="Preview" className="h-14 w-[74px] rounded-md object-contain bg-white border border-slate-200" />
-                  <div className="text-xs text-slate-600 min-w-0 flex-1 space-y-1">
-                    <p className="font-semibold text-emerald-700 truncate">{imgMeta || t(lang, 'ছবি প্রস্তুত', 'Photo ready')}</p>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCropState({ src: prodImg, target: 'product', aspect: '4:3', revoke: false })
-                        }
-                        className="inline-flex items-center gap-1 font-bold text-[#F85606] hover:underline"
-                      >
-                        <Crop className="h-3 w-3" />
-                        <span>{t(lang, 'ক্রপ / ছোট-বড়', 'Crop / Resize')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProdImg('');
-                          setImgMeta('');
-                        }}
-                        className="text-rose-600 hover:underline"
-                      >
-                        {t(lang, 'সরান', 'Remove')}
-                      </button>
+              <div className="flex items-center justify-between text-[11px] text-slate-600">
+                <span className="font-bold">
+                  {t(
+                    lang,
+                    `ছবি যুক্ত হয়েছে: ${prodImgs.length}/৩ (একাধিক সাইড বা কালার)`,
+                    `Photos added: ${prodImgs.length}/3 (multiple angles/colors)`
+                  )}
+                </span>
+                {imgMeta && <span className="text-emerald-700 font-semibold truncate max-w-[180px]">{imgMeta}</span>}
+              </div>
+
+              {prodImgs.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {prodImgs.map((src, i) => (
+                    <div
+                      key={`${i}-${src.slice(0, 18)}`}
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 space-y-1.5"
+                    >
+                      <div className="relative aspect-[4/3] rounded overflow-hidden bg-white border border-slate-200">
+                        <img src={src} alt={`Photo ${i + 1}`} className="w-full h-full object-contain" />
+                        <span className="absolute top-1 left-1 rounded bg-[#0F172A]/80 text-white text-[9px] font-bold px-1">
+                          {i === 0 ? t(lang, 'মূল', 'Main') : `#${i + 1}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCropState({
+                              src,
+                              target: 'product',
+                              replaceIndex: i,
+                              aspect: '4:3',
+                              revoke: false,
+                            })
+                          }
+                          className="inline-flex items-center gap-0.5 font-bold text-[#F85606] hover:underline"
+                        >
+                          <Crop className="h-3 w-3" />
+                          <span>{t(lang, 'ক্রপ', 'Crop')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProdImgs((prev) => prev.filter((_, idx) => idx !== i))}
+                          className="text-rose-600 font-semibold hover:underline"
+                        >
+                          {t(lang, 'সরান', 'Remove')}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ))}
                 </div>
               )}
+
+              {/* 7-Second Slideshow Creator (controlled by Admin global/tier setting) */}
+              {prodImgs.length > 0 && (() => {
+                const allowed = canShopUseSlideshow(selectedShop, platformSettings, user?.role === 'admin');
+                const tier = getShopTier(selectedShop, platformSettings);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {tier && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: tier.color }}
+                        />
+                        {lang === 'bn' ? tier.nameBn : tier.nameEn}
+                      </span>
+                    )}
+                    {allowed ? (
+                      <button
+                        type="button"
+                        onClick={() => setSlideshowOpen(true)}
+                        className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#F85606] to-amber-500 text-white px-3 py-1.5 text-xs font-bold shadow-sm hover:opacity-95"
+                      >
+                        <Film className="h-3.5 w-3.5" />
+                        {t(lang, '৭-সেকেন্ড স্লাইডশো তৈরি করুন', 'Create 7s Slideshow')}
+                      </button>
+                    ) : (
+                      <span className="ml-auto text-[11px] text-amber-700 font-semibold">
+                        {t(
+                          lang,
+                          'স্লাইডশো ফিচারটি আপনার টিয়ারে চালু নেই।',
+                          'Slideshow is disabled for your seller tier.'
+                        )}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -1386,7 +1486,13 @@ export const SellerPanelView: React.FC<Props> = ({
             if (cropState.target === 'logo') {
               setEditShopLogo(dataUrl);
             } else {
-              setProdImg(dataUrl);
+              if (typeof cropState.replaceIndex === 'number') {
+                setProdImgs((prev) =>
+                  prev.map((item, i) => (i === cropState.replaceIndex ? dataUrl : item))
+                );
+              } else {
+                setProdImgs((prev) => [...prev, dataUrl].slice(0, 3));
+              }
               setImgMeta(
                 t(
                   lang,
@@ -1397,6 +1503,17 @@ export const SellerPanelView: React.FC<Props> = ({
             }
             closeCropModal();
           }}
+        />
+      )}
+
+      {slideshowOpen && (
+        <SlideshowCreatorModal
+          lang={lang}
+          images={prodImgs}
+          title={prodNameBn || prodName}
+          price={Number(prodPrice) || undefined}
+          shopName={selectedShop?.nameBn || selectedShop?.name}
+          onClose={() => setSlideshowOpen(false)}
         />
       )}
     </div>

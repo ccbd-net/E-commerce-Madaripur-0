@@ -3,6 +3,7 @@ import {
   OrderStatus,
   PlatformSettings,
   Product,
+  SellerTier,
   Shop,
   SubscriptionPlanId,
   SubscriptionPlanInfo,
@@ -110,6 +111,30 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanInfo[] = [
   },
 ];
 
+export const DEFAULT_SELLER_TIERS: SellerTier[] = [
+  {
+    id: 'tier-1',
+    nameBn: 'প্রিমিয়াম সেলার',
+    nameEn: 'Premium Seller',
+    color: '#F59E0B',
+    allowSlideshow: true,
+  },
+  {
+    id: 'tier-2',
+    nameBn: 'ভেরিফায়েড সেলার',
+    nameEn: 'Verified Seller',
+    color: '#2563EB',
+    allowSlideshow: true,
+  },
+  {
+    id: 'tier-3',
+    nameBn: 'স্ট্যান্ডার্ড সেলার',
+    nameEn: 'Standard Seller',
+    color: '#10B981',
+    allowSlideshow: true,
+  },
+];
+
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   bkashNumber: PAYMENT_NUMBERS.bkash,
   nagadNumber: PAYMENT_NUMBERS.nagad,
@@ -122,7 +147,45 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   halfYearlyDays: 180,
   yearlyPrice: 2499,
   yearlyDays: 365,
+  businessName: 'Madaripur-E-Commerce',
+  ownerName: 'Super Admin',
+  supportPhone: '01700-000000',
+  slideshowOpenToAll: true,
+  sellerTiers: DEFAULT_SELLER_TIERS,
+  customFaqs: [],
 };
+
+export function getProductImages(product: Pick<Product, 'imageUrl' | 'imageUrls'>): string[] {
+  const list: string[] = [];
+  if (Array.isArray(product.imageUrls)) {
+    for (const url of product.imageUrls) {
+      if (typeof url === 'string' && url.trim() && !list.includes(url.trim())) {
+        list.push(url.trim());
+      }
+    }
+  }
+  if (typeof product.imageUrl === 'string' && product.imageUrl.trim() && !list.includes(product.imageUrl.trim())) {
+    list.unshift(product.imageUrl.trim());
+  }
+  return list.slice(0, 3);
+}
+
+export function getShopTier(shop: Shop | null | undefined, settings: PlatformSettings): SellerTier | null {
+  if (!shop?.tierId) return null;
+  const tiers = settings.sellerTiers && settings.sellerTiers.length > 0 ? settings.sellerTiers : DEFAULT_SELLER_TIERS;
+  return tiers.find((t) => t.id === shop.tierId) || null;
+}
+
+export function canShopUseSlideshow(
+  shop: Shop | null | undefined,
+  settings: PlatformSettings,
+  isAdmin = false
+): boolean {
+  if (isAdmin) return true;
+  if (settings.slideshowOpenToAll !== false) return true;
+  const tier = getShopTier(shop, settings);
+  return Boolean(tier?.allowSlideshow);
+}
 
 export function buildSubscriptionPlans(settings: PlatformSettings): SubscriptionPlanInfo[] {
   const mDays = Math.max(1, Number(settings.monthlyDays) || 30);

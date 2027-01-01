@@ -154,6 +154,7 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantProduct, setAssistantProduct] = useState<Product | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [authPortalOpen, setAuthPortalOpen] = useState(false);
   const [authPortalTab, setAuthPortalTab] = useState<AuthPortalTab>('customer');
@@ -163,11 +164,26 @@ export default function App() {
   const [memoOrder, setMemoOrder] = useState<Order | null>(null);
   const [sellerPresetShopId, setSellerPresetShopId] = useState<string>('');
 
+  const openAssistantWithProduct = (p: Product) => {
+    setAssistantProduct(p);
+    setAssistantOpen(true);
+  };
+
   const shops = mergeById(DEFAULT_SHOPS, remoteShops);
   const products = mergeById(DEFAULT_PRODUCTS, remoteProducts);
   const categories = mergeById(DEFAULT_CATEGORIES, remoteCategories).sort(
     (a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)
   );
+
+  // Compute live sold count per product from non-cancelled orders visible to the current user
+  const soldCountByProduct: Record<string, number> = {};
+  for (const o of orders) {
+    if (o.status === 'cancelled') continue;
+    for (const item of o.items || []) {
+      soldCountByProduct[item.productId] =
+        (soldCountByProduct[item.productId] || 0) + (Number(item.quantity) || 0);
+    }
+  }
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -705,6 +721,7 @@ export default function App() {
     description: string;
     logoUrl?: string;
     status?: EntityStatus;
+    tierId?: string;
   }): Promise<Shop> => {
     if (!user) throw new Error('Please sign in first');
     const id = makeId('shop');
@@ -725,6 +742,7 @@ export default function App() {
       rocketNumber: (data.rocketNumber || '').trim(),
       logoUrl: data.logoUrl || '',
       status,
+      ...(user.role === 'admin' && data.tierId ? { tierId: data.tierId } : {}),
       lat: null,
       lng: null,
       rating: 5,
@@ -755,11 +773,16 @@ export default function App() {
       description: string;
       logoUrl?: string;
       status?: EntityStatus;
+      tierId?: string;
     }
   ) => {
     if (!user) throw new Error('Sign in required');
     const nextStatus =
       user.role === 'admin' && updates.status ? updates.status : shop.status;
+    const nextTierId =
+      user.role === 'admin' && updates.tierId !== undefined
+        ? updates.tierId
+        : shop.tierId || '';
     const ref = doc(db, 'shops', shop.id);
     const snap = await getDoc(ref);
     const updatedLocal: Shop = {
@@ -776,6 +799,7 @@ export default function App() {
       description: updates.description,
       logoUrl: updates.logoUrl !== undefined ? updates.logoUrl : shop.logoUrl || '',
       status: nextStatus,
+      tierId: nextTierId,
     };
 
     if (snap.exists()) {
@@ -796,6 +820,9 @@ export default function App() {
       if (user.role === 'admin' && updates.status) {
         patch.status = nextStatus;
       }
+      if (user.role === 'admin' && updates.tierId !== undefined) {
+        patch.tierId = nextTierId;
+      }
       await updateDoc(ref, patch);
     } else {
       await setDoc(ref, {
@@ -815,6 +842,7 @@ export default function App() {
         logoUrl: updatedLocal.logoUrl || '',
         coverUrl: updatedLocal.coverUrl || '',
         status: nextStatus,
+        ...(user.role === 'admin' ? { tierId: nextTierId } : {}),
         lat: updatedLocal.lat ?? null,
         lng: updatedLocal.lng ?? null,
         rating: updatedLocal.rating ?? 4.8,
@@ -944,11 +972,15 @@ export default function App() {
     isFlashSale: boolean;
     description: string;
     imageUrl: string;
+    imageUrls?: string[];
   }) => {
     if (!user) throw new Error('Sign in required');
     const chosenShop = shops.find((s) => s.id === data.shopId);
     if (!chosenShop) throw new Error('Chosen seller shop not found');
     const id = makeId('prod');
+    const safeUrls = (data.imageUrls && data.imageUrls.length > 0 ? data.imageUrls : [data.imageUrl])
+      .filter(Boolean)
+      .slice(0, 3);
     const prodObj: Product = {
       id,
       shopId: chosenShop.id,
@@ -962,7 +994,8 @@ export default function App() {
       originalPrice: data.originalPrice,
       stock: data.stock,
       isFlashSale: data.isFlashSale,
-      imageUrl: data.imageUrl,
+      imageUrl: safeUrls[0] || data.imageUrl,
+      imageUrls: safeUrls,
       status: 'approved',
       rating: 5,
       soldCount: 0,
@@ -989,6 +1022,7 @@ export default function App() {
       isFlashSale: boolean;
       description: string;
       imageUrl: string;
+      imageUrls?: string[];
       status?: EntityStatus;
     }
   ) => {
@@ -1002,6 +1036,9 @@ export default function App() {
     const nextShopName = chosenShop.nameBn || chosenShop.name;
     const nextStatus =
       user.role === 'admin' && data.status ? data.status : product.status;
+    const safeUrls = (data.imageUrls && data.imageUrls.length > 0 ? data.imageUrls : [data.imageUrl])
+      .filter(Boolean)
+      .slice(0, 3);
 
     const updatedProd: Product = {
       ...product,
@@ -1015,7 +1052,8 @@ export default function App() {
       originalPrice: data.originalPrice,
       stock: data.stock,
       isFlashSale: data.isFlashSale,
-      imageUrl: data.imageUrl,
+      imageUrl: safeUrls[0] || data.imageUrl,
+      imageUrls: safeUrls,
       status: nextStatus,
     };
 
@@ -1033,6 +1071,7 @@ export default function App() {
         stock: updatedProd.stock,
         isFlashSale: updatedProd.isFlashSale,
         imageUrl: updatedProd.imageUrl || '',
+        imageUrls: safeUrls,
         updatedAt: serverTimestamp(),
       };
       if (user.role === 'admin') {
@@ -1055,6 +1094,7 @@ export default function App() {
         stock: updatedProd.stock,
         isFlashSale: !!updatedProd.isFlashSale,
         imageUrl: updatedProd.imageUrl || '',
+        imageUrls: safeUrls,
         status: nextStatus,
         rating: updatedProd.rating ?? 4.8,
         soldCount: updatedProd.soldCount ?? 0,
@@ -1248,6 +1288,19 @@ export default function App() {
       halfYearlyDays: Math.max(1, Math.min(3650, Math.round(Number(next.halfYearlyDays) || 180))),
       yearlyPrice: Math.max(0, Math.round(Number(next.yearlyPrice) || 0)),
       yearlyDays: Math.max(1, Math.min(3650, Math.round(Number(next.yearlyDays) || 365))),
+      businessName: (next.businessName ?? platformSettings.businessName ?? 'Madaripur-E-Commerce').trim(),
+      ownerName: (next.ownerName ?? platformSettings.ownerName ?? '').trim(),
+      supportPhone: (next.supportPhone ?? platformSettings.supportPhone ?? '').trim(),
+      slideshowOpenToAll:
+        next.slideshowOpenToAll !== undefined
+          ? Boolean(next.slideshowOpenToAll)
+          : platformSettings.slideshowOpenToAll !== false,
+      sellerTiers: Array.isArray(next.sellerTiers)
+        ? next.sellerTiers.slice(0, 5)
+        : platformSettings.sellerTiers || DEFAULT_PLATFORM_SETTINGS.sellerTiers,
+      customFaqs: Array.isArray(next.customFaqs)
+        ? next.customFaqs.slice(0, 50)
+        : platformSettings.customFaqs || [],
     };
     await setDoc(doc(db, 'settings', 'platform'), {
       ...sanitized,
@@ -1592,6 +1645,8 @@ export default function App() {
                 onAddToCart={(p) => addToCart(p, 1)}
                 onOpenProduct={(p) => setSelectedProduct(p)}
                 onOpenShop={(s) => setSelectedShop(s)}
+                onOpenAssistantProduct={openAssistantWithProduct}
+                platformSettings={platformSettings}
                 mode={activeView}
               />
             )}
@@ -1662,6 +1717,7 @@ export default function App() {
                   setSellerPresetShopId(shopId);
                   setActiveView('seller');
                 }}
+                onSignIn={handleSignIn}
               />
             )}
 
@@ -1730,6 +1786,8 @@ export default function App() {
               lang={lang}
               product={selectedProduct}
               shop={shops.find((s) => s.id === selectedProduct.shopId)}
+              platformSettings={platformSettings}
+              soldOrdersCount={soldCountByProduct[selectedProduct.id] || 0}
               onClose={() => setSelectedProduct(null)}
               onAddToCart={(p, q) => addToCart(p, q)}
               onBuyNow={(p, q) => {
@@ -1737,6 +1795,7 @@ export default function App() {
                 setCheckoutOpen(true);
               }}
               onOpenShop={(s) => setSelectedShop(s)}
+              onOpenAssistantProduct={openAssistantWithProduct}
             />
           )}
 
@@ -1806,7 +1865,16 @@ export default function App() {
             <AssistantDrawer
               lang={lang}
               products={products}
-              onClose={() => setAssistantOpen(false)}
+              shops={shops}
+              platformSettings={platformSettings}
+              soldCountByProduct={soldCountByProduct}
+              focusedProduct={assistantProduct}
+              onClearFocusedProduct={() => setAssistantProduct(null)}
+              onOpenShop={(s) => setSelectedShop(s)}
+              onClose={() => {
+                setAssistantOpen(false);
+                setAssistantProduct(null);
+              }}
             />
           )}
 

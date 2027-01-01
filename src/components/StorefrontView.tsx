@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bot,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -9,9 +10,15 @@ import {
   Store,
   Zap,
 } from 'lucide-react';
-import { HERO_SLIDES, UPAZILA_MAP } from '../lib/constants';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  getProductImages,
+  getShopTier,
+  HERO_SLIDES,
+  UPAZILA_MAP,
+} from '../lib/constants';
 import { formatBDT, t } from '../lib/i18n';
-import { CategoryInfo, Language, Product, Shop } from '../lib/types';
+import { CategoryInfo, Language, PlatformSettings, Product, Shop } from '../lib/types';
 
 interface Props {
   lang: Language;
@@ -25,6 +32,8 @@ interface Props {
   onAddToCart: (product: Product) => void;
   onOpenProduct: (product: Product) => void;
   onOpenShop: (shop: Shop) => void;
+  onOpenAssistantProduct?: (product: Product) => void;
+  platformSettings?: PlatformSettings;
   mode?: 'home' | 'categories';
 }
 
@@ -40,6 +49,8 @@ export const StorefrontView: React.FC<Props> = ({
   onAddToCart,
   onOpenProduct,
   onOpenShop,
+  onOpenAssistantProduct,
+  platformSettings = DEFAULT_PLATFORM_SETTINGS,
   mode = 'home',
 }) => {
   const [slideIdx, setSlideIdx] = useState(0);
@@ -169,15 +180,24 @@ export const StorefrontView: React.FC<Props> = ({
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-                {flashProducts.map((p) => (
-                  <ProductCard
-                    key={p.id}
-                    lang={lang}
-                    product={p}
-                    onOpen={() => onOpenProduct(p)}
-                    onAdd={() => onAddToCart(p)}
-                  />
-                ))}
+                {flashProducts.map((p) => {
+                  const pShop = shops.find((s) => s.id === p.shopId);
+                  return (
+                    <ProductCard
+                      key={p.id}
+                      lang={lang}
+                      product={p}
+                      shop={pShop}
+                      platformSettings={platformSettings}
+                      onOpen={() => onOpenProduct(p)}
+                      onAdd={() => onAddToCart(p)}
+                      onOpenShop={pShop ? () => onOpenShop(pShop) : undefined}
+                      onOpenAssistant={
+                        onOpenAssistantProduct ? () => onOpenAssistantProduct(p) : undefined
+                      }
+                    />
+                  );
+                })}
               </div>
             </section>
           )}
@@ -269,9 +289,21 @@ export const StorefrontView: React.FC<Props> = ({
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-bold text-[#0F172A] truncate">
-                      {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
-                    </h3>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {(() => {
+                        const tier = getShopTier(shop, platformSettings);
+                        return tier ? (
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0 ring-2 ring-white shadow-sm"
+                            style={{ backgroundColor: tier.color }}
+                            title={lang === 'bn' ? tier.nameBn : tier.nameEn}
+                          />
+                        ) : null;
+                      })()}
+                      <h3 className="text-sm font-bold text-[#0F172A] truncate">
+                        {lang === 'bn' ? shop.nameBn || shop.name : shop.name}
+                      </h3>
+                    </div>
                     <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
                       <MapPin className="h-3 w-3 text-[#F85606] shrink-0" />
                       <span className="truncate">
@@ -332,15 +364,24 @@ export const StorefrontView: React.FC<Props> = ({
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-            {filteredProducts.map((p) => (
-              <ProductCard
-                key={p.id}
-                lang={lang}
-                product={p}
-                onOpen={() => onOpenProduct(p)}
-                onAdd={() => onAddToCart(p)}
-              />
-            ))}
+            {filteredProducts.map((p) => {
+              const pShop = shops.find((s) => s.id === p.shopId);
+              return (
+                <ProductCard
+                  key={p.id}
+                  lang={lang}
+                  product={p}
+                  shop={pShop}
+                  platformSettings={platformSettings}
+                  onOpen={() => onOpenProduct(p)}
+                  onAdd={() => onAddToCart(p)}
+                  onOpenShop={pShop ? () => onOpenShop(pShop) : undefined}
+                  onOpenAssistant={
+                    onOpenAssistantProduct ? () => onOpenAssistantProduct(p) : undefined
+                  }
+                />
+              );
+            })}
           </div>
         )}
       </section>
@@ -351,45 +392,132 @@ export const StorefrontView: React.FC<Props> = ({
 const ProductCard: React.FC<{
   lang: Language;
   product: Product;
+  shop?: Shop;
+  platformSettings: PlatformSettings;
   onOpen: () => void;
   onAdd: () => void;
-}> = ({ lang, product, onOpen, onAdd }) => {
+  onOpenShop?: () => void;
+  onOpenAssistant?: () => void;
+}> = ({ lang, product, shop, platformSettings, onOpen, onAdd, onOpenShop, onOpenAssistant }) => {
+  const images = getProductImages(product);
+  const [imgIdx, setImgIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
   const [imgErr, setImgErr] = useState(false);
+
+  useEffect(() => {
+    setImgIdx(0);
+    setImgErr(false);
+  }, [product.id, images.length]);
+
+  useEffect(() => {
+    if (images.length <= 1 || paused) return;
+    const id = setInterval(() => {
+      setImgIdx((prev) => (prev + 1) % images.length);
+      setImgErr(false);
+    }, 3500);
+    return () => clearInterval(id);
+  }, [images.length, paused]);
+
+  const currentImg = images[imgIdx] || '';
+  const tier = getShopTier(shop, platformSettings);
   const discount =
     product.originalPrice && product.originalPrice > product.price
       ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
       : 0;
 
   return (
-    <article className="bg-white rounded-xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden block text-left"
-      >
-        {product.imageUrl && !imgErr ? (
-          <img
-            src={product.imageUrl}
-            alt={lang === 'bn' ? product.nameBn || product.name : product.name}
-            referrerPolicy="no-referrer"
-            onError={() => setImgErr(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-orange-50 to-slate-100 text-slate-400 p-3 text-center">
-            <ShoppingBag className="h-7 w-7 text-[#F85606]/60 mb-1" />
-            <span className="text-[11px] font-medium line-clamp-1">{product.name}</span>
-          </div>
-        )}
+    <article
+      className="bg-white rounded-xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="w-full h-full block text-left"
+        >
+          {currentImg && !imgErr ? (
+            <img
+              src={currentImg}
+              alt={lang === 'bn' ? product.nameBn || product.name : product.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgErr(true)}
+              className="w-full h-full object-cover transition-opacity duration-300"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-orange-50 to-slate-100 text-slate-400 p-3 text-center">
+              <ShoppingBag className="h-7 w-7 text-[#F85606]/60 mb-1" />
+              <span className="text-[11px] font-medium line-clamp-1">{product.name}</span>
+            </div>
+          )}
+        </button>
+
         {discount > 0 && (
-          <span className="absolute top-2 left-2 rounded bg-[#F85606] text-white text-[10px] font-bold px-1.5 py-0.5 tabular-nums">
+          <span className="absolute top-2 left-2 rounded bg-[#F85606] text-white text-[10px] font-bold px-1.5 py-0.5 tabular-nums pointer-events-none">
             -{discount}%
           </span>
         )}
-      </button>
+
+        {images.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setImgErr(false);
+                setImgIdx((p) => (p - 1 + images.length) % images.length);
+              }}
+              className="absolute left-1 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center"
+              aria-label="Previous photo"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setImgErr(false);
+                setImgIdx((p) => (p + 1) % images.length);
+              }}
+              className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center"
+              aria-label="Next photo"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+            <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex gap-1">
+              {images.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImgErr(false);
+                    setImgIdx(i);
+                  }}
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === imgIdx ? 'w-3.5 bg-[#F85606]' : 'w-1.5 bg-white/80'
+                  }`}
+                  aria-label={`Photo ${i + 1}`}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
 
       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
-        <span className="text-[11px] text-slate-500 truncate">{product.shopName}</span>
+        <div className="flex items-center gap-1 min-w-0">
+          {tier && (
+            <span
+              className="h-2.5 w-2.5 rounded-full shrink-0 ring-1 ring-slate-200"
+              style={{ backgroundColor: tier.color }}
+              title={lang === 'bn' ? tier.nameBn : tier.nameEn}
+            />
+          )}
+          <span className="text-[11px] text-slate-500 truncate">{product.shopName}</span>
+        </div>
+
         <button
           type="button"
           onClick={onOpen}
@@ -423,11 +551,38 @@ const ProductCard: React.FC<{
           )}
         </div>
 
+        {(onOpenShop || onOpenAssistant) && (
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {onOpenShop && (
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 hover:border-[#F85606]/50 hover:text-[#F85606] px-1.5 py-1.5 text-[10px] font-bold text-slate-700 transition-colors"
+              >
+                <Store className="h-3 w-3 shrink-0" />
+                <span className="truncate">{t(lang, 'স্টোর ভিজিট', 'Visit Shop')}</span>
+              </button>
+            )}
+            {onOpenAssistant && (
+              <button
+                type="button"
+                onClick={onOpenAssistant}
+                className={`inline-flex items-center justify-center gap-1 rounded-md border border-orange-200 bg-orange-50 hover:bg-[#F85606] hover:text-white px-1.5 py-1.5 text-[10px] font-bold text-[#F85606] transition-colors ${
+                  !onOpenShop ? 'col-span-2' : ''
+                }`}
+              >
+                <Bot className="h-3 w-3 shrink-0" />
+                <span className="truncate">{t(lang, 'অ্যাসিস্ট্যান্ট', 'Assistant')}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           onClick={onAdd}
           disabled={product.stock <= 0}
-          className="mt-2.5 w-full rounded-lg bg-[#0F172A] hover:bg-[#F85606] disabled:bg-slate-200 disabled:text-slate-400 text-white py-2 text-xs font-bold transition-colors"
+          className="mt-2 w-full rounded-lg bg-[#0F172A] hover:bg-[#F85606] disabled:bg-slate-200 disabled:text-slate-400 text-white py-2 text-xs font-bold transition-colors"
         >
           {product.stock > 0
             ? t(lang, 'কার্টে যোগ করুন', 'Add to Cart')

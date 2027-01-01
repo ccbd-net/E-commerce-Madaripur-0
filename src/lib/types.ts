@@ -77,6 +77,7 @@ export interface Shop {
   lat?: number | null;
   lng?: number | null;
   rating?: number;
+  tierId?: string;
   isDefault?: boolean;
   createdAt?: string | unknown;
   updatedAt?: string | unknown;
@@ -96,6 +97,7 @@ export interface Product {
   stock: number;
   isFlashSale?: boolean;
   imageUrl?: string;
+  imageUrls?: string[];
   status: EntityStatus;
   rating?: number;
   soldCount?: number;
@@ -187,6 +189,30 @@ export interface AuditLog {
 
 export type SubscriptionPlanId = 'monthly' | 'half_yearly' | 'yearly' | 'custom';
 
+export interface SellerTier {
+  id: string;
+  nameBn: string;
+  nameEn: string;
+  color: string;
+  allowSlideshow: boolean;
+}
+
+export interface AssistantFaq {
+  id: string;
+  question: string;
+  keywords?: string;
+  answer: string;
+}
+
+export interface AdminNote {
+  id: string;
+  title: string;
+  content: string;
+  category?: string;
+  createdAt?: string | unknown;
+  updatedAt?: string | unknown;
+}
+
 export interface PlatformSettings {
   bkashNumber: string;
   nagadNumber: string;
@@ -199,6 +225,12 @@ export interface PlatformSettings {
   halfYearlyDays: number;
   yearlyPrice: number;
   yearlyDays: number;
+  businessName?: string;
+  ownerName?: string;
+  supportPhone?: string;
+  slideshowOpenToAll?: boolean;
+  sellerTiers?: SellerTier[];
+  customFaqs?: AssistantFaq[];
   updatedAt?: string | unknown;
 }
 
