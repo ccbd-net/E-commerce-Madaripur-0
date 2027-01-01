@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   HelpCircle,
   LogOut,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Store,
   Truck,
@@ -36,12 +37,41 @@ export const AccountModal: React.FC<Props> = ({
   onBecomeSeller,
   onOpenInstallQR,
 }) => {
+  const [updatingApp, setUpdatingApp] = useState(false);
   const roleLabel =
     user?.role === 'admin'
       ? 'Super Admin'
       : user?.role === 'seller'
       ? t(lang, 'সেলার', 'Seller')
       : t(lang, 'গ্রাহক', 'Customer');
+
+  const handleForceAppUpdate = async () => {
+    setUpdatingApp(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          regs.map(async (r) => {
+            try {
+              await r.update();
+            } catch {
+              // ignore network errors
+            }
+            await r.unregister().catch(() => {});
+          })
+        );
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+    } catch {
+      // ignore and reload
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', String(Date.now()));
+    window.location.replace(url.toString());
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4">
@@ -159,6 +189,18 @@ export const AccountModal: React.FC<Props> = ({
             >
               <QrCode className="h-4 w-4 text-[#F85606]" />
               {t(lang, 'QR কোড ও অ্যাপ ইনস্টল', 'QR Code & Install App')}
+            </button>
+
+            <button
+              type="button"
+              disabled={updatingApp}
+              onClick={handleForceAppUpdate}
+              className="w-full flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2.5 text-sm font-semibold text-emerald-800 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 text-emerald-700 ${updatingApp ? 'animate-spin' : ''}`} />
+              {updatingApp
+                ? t(lang, 'নতুন ভার্সন লোড হচ্ছে...', 'Loading latest version...')
+                : t(lang, 'অ্যাপ আপডেট / রিফ্রেশ করুন', 'Check Update / Refresh App')}
             </button>
 
             <PWAInstallButton lang={lang} variant="panel" />

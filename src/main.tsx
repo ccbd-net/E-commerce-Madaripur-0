@@ -36,8 +36,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       window.location.reload();
     });
 
-    registerSW({
+    const updateSW = registerSW({
       immediate: true,
+      onNeedRefresh() {
+        updateSW(true).catch(() => {
+          window.location.reload();
+        });
+      },
       onRegisteredSW(_swUrl, reg) {
         if (!reg) return;
         const checkUpdate = () => {
@@ -45,11 +50,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
             // ignore network errors during background update check
           });
         };
+        // Check immediately on cold launch so installed PWAs pick up new deploys fast
+        checkUpdate();
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') checkUpdate();
         });
         window.addEventListener('online', checkUpdate);
-        setInterval(checkUpdate, 5 * 60 * 1000);
+        setInterval(checkUpdate, 2 * 60 * 1000);
       },
       onRegisterError(err) {
         console.warn('Service worker registration skipped:', err);
